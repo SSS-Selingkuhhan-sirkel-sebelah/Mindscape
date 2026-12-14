@@ -1,0 +1,116 @@
+/* Token Mindscape. Sumber: docs/design.md bagian 2 (direvisi: selaras Stitch). */
+:root {
+	--canvas: #f3f6f8;
+	--surface: #ffffff;
+	--subtle: #eff6fa;
+	--border: #e2e8f0;
+	--border-strong: #cbd5e1;
+	--ink: #0f172a;
+	--ink-2: #475569;
+	--ink-3: #64748b;
+	--ocean: #0284c7;
+	--ocean-action: #0369a1;
+	--on-ocean-action: #ffffff;
+	--teal: #0f766e;
+	--teal-subtle: #f2fffc;
+	--amber: #d97706;
+	--amber-tint: #fef3c7;
+	--amber-ink: #904d00;
+	--danger: #dc2626;
+	--danger-hover: #b91c1c;
+	--danger-tint: #fef2f2;
+	--on-danger: #ffffff;
+
+	/* Semantik "deep ocean": navy di light, kartu biasa di dark (sesuai Stitch). */
+	--deep: #0b3547;
+	--deep-hover: #082836;
+	--on-deep: #ffffff;
+	--on-deep-2: #cbd5e1;
+	--heading: #0b3547;
+	--btn-deep: #0b3547;
+	--btn-deep-hover: #082836;
+	--on-btn-deep: #ffffff;
+	--deep-border: transparent;
+
+	--shadow-soft: 0 8px 24px -12px rgba(11, 53, 71, 0.08);
+	--shadow-lift: 0 18px 38px -12px rgba(11, 53, 71, 0.18);
+	--shadow-deep: 0 24px 48px -16px rgba(11, 53, 71, 0.32);
+	--shadow-btn: 0 10px 24px -8px rgba(11, 53, 71, 0.35);
+	color-scheme: light;
+}
+
+[data-theme='dark'] {
+	--canvas: #0b1220;
+	--surface: #111b2e;
+	--subtle: #1a2740;
+	--border: #24344d;
+	--border-strong: #34476a;
+	--ink: #f1f5f9;
+	--ink-2: #cbd5e1;
+	--ink-3: #94a3b8;
+	--ocean: #38bdf8;
+	--ocean-action: #38bdf8;
+	--on-ocean-action: #0b1220;
+	--teal: #2dd4bf;
+	--teal-subtle: #0f2a2e;
+	--amber: #fbbf24;
+	--amber-tint: #422006;
+	--amber-ink: #fcd34d;
+	--danger: #dc2626;
+	--danger-hover: #b91c1c;
+	--danger-tint: #3b1319;
+	--on-danger: #ffffff;
+
+	--deep: #111b2e;
+	--deep-hover: #1a2740;
+	--on-deep: #f1f5f9;
+	--on-deep-2: #cbd5e1;
+	--heading: #f1f5f9;
+	--btn-deep: #38bdf8;
+	--btn-deep-hover: #7dd3fc;
+	--on-btn-deep: #0b1220;
+	--deep-border: #24344d;
+
+	--shadow-soft: none;
+	--shadow-lift: 0 18px 38px -12px rgba(0, 0, 0, 0.5);
+	--shadow-deep: none;
+	--shadow-btn: none;
+	color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--canvas: #0b1220;
+		--surface: #111b2e;
+		--subtle: #1a2740;
+		--border: #24344d;
+		--border-strong: #34476a;
+		--ink: #f1f5f9;
+		--ink-2: #cbd5e1;
+		--ink-3: #94a3b8;
+		--ocean: #38bdf8;
+		--ocean-action: #38bdf8;
+		--on-ocean-action: #0b1220;
+		--teal: #2dd4bf;
+		--teal-subtle: #0f2a2e;
+		--amber: #fbbf24;
+		--amber-tint: #422006;
+		--amber-ink: #fcd34d;
+
+		--deep: #111b2e;
+		--deep-hover: #1a2740;
+		--on-deep: #f1f5f9;
+		--on-deep-2: #cbd5e1;
+		--heading: #f1f5f9;
+		--btn-deep: #38bdf8;
+		--btn-deep-hover: #7dd3fc;
+		--on-btn-deep: #0b1220;
+		--deep-border: #24344d;
+
+		--shadow-soft: none;
+		--shadow-lift: 0 18px 38px -12px rgba(0, 0, 0, 0.5);
+		--shadow-deep: none;
+		--shadow-btn: none;
+		color-scheme: dark;
+	}
+}

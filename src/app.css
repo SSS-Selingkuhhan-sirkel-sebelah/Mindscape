@@ -1,0 +1,187 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/fraunces';
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/jetbrains-mono';
+@import './lib/styles/tokens.css';
+
+@theme inline {
+	--color-canvas: var(--canvas);
+	--color-surface: var(--surface);
+	--color-subtle: var(--subtle);
+	--color-border: var(--border);
+	--color-border-strong: var(--border-strong);
+	--color-ink: var(--ink);
+	--color-ink-2: var(--ink-2);
+	--color-ink-3: var(--ink-3);
+	--color-ocean: var(--ocean);
+	--color-ocean-action: var(--ocean-action);
+	--color-on-ocean-action: var(--on-ocean-action);
+	--color-teal: var(--teal);
+	--color-teal-subtle: var(--teal-subtle);
+	--color-amber: var(--amber);
+	--color-amber-tint: var(--amber-tint);
+	--color-amber-ink: var(--amber-ink);
+	--color-danger: var(--danger);
+	--color-danger-hover: var(--danger-hover);
+	--color-danger-tint: var(--danger-tint);
+	--color-on-danger: var(--on-danger);
+	--color-deep: var(--deep);
+	--color-deep-hover: var(--deep-hover);
+	--color-on-deep: var(--on-deep);
+	--color-on-deep-2: var(--on-deep-2);
+	--color-heading: var(--heading);
+	--color-btn-deep: var(--btn-deep);
+	--color-btn-deep-hover: var(--btn-deep-hover);
+	--color-on-btn-deep: var(--on-btn-deep);
+
+	--shadow-soft: var(--shadow-soft);
+	--shadow-lift: var(--shadow-lift);
+	--shadow-deep: var(--shadow-deep);
+	--shadow-btn: var(--shadow-btn);
+
+	--font-display: 'Fraunces Variable', serif;
+	--font-sans: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+	--radius-control: 8px;
+	--radius-card: 12px;
+
+	--text-display: 40px;
+	--text-display--line-height: 46px;
+	--text-display-mobile: 30px;
+	--text-display-mobile--line-height: 36px;
+	--text-headline-lg: 28px;
+	--text-headline-lg--line-height: 34px;
+	--text-headline-md: 22px;
+	--text-headline-md--line-height: 27px;
+	--text-label-sm: 12px;
+	--text-label-sm--line-height: 16px;
+
+	--ease-drawer: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root {
+	--dur-state: 120ms;
+	--dur-drawer: 220ms;
+}
+
+html {
+	font-family: var(--font-sans);
+	background: var(--canvas);
+	color: var(--ink);
+}
+
+body {
+	margin: 0;
+	font-size: 15px;
+	line-height: 23px;
+}
+
+.font-metric {
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+	outline: 2px solid var(--ocean);
+	outline-offset: 2px;
+}
+
+/* ---------- Gerak menenangkan (hanya saat pengguna tidak meminta reduced motion) ---------- */
+@keyframes wave-drift {
+	0% { transform: translateX(-24px); }
+	100% { transform: translateX(24px); }
+}
+@keyframes wave-drift-slow {
+	0% { transform: translateX(18px) translateY(2px); }
+	100% { transform: translateX(-18px) translateY(-2px); }
+}
+@keyframes tide-dot {
+	0%, 100% { transform: scale(1); opacity: 0.22; }
+	50% { transform: scale(1.5); opacity: 0.08; }
+}
+@keyframes ring-breathe {
+	0%, 100% { transform: scale(1); opacity: 0.5; }
+	50% { transform: scale(1.035); opacity: 1; }
+}
+@keyframes breathe {
+	0%, 100% { transform: scale(0.72); }
+	40% { transform: scale(1); }
+	60% { transform: scale(1); }
+}
+@keyframes fade-up {
+	from { opacity: 0; transform: translateY(10px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+@keyframes draw-line {
+	from { stroke-dashoffset: var(--len, 1000); }
+	to { stroke-dashoffset: 0; }
+}
+@keyframes water-ripple {
+	0% { transform: scale(0.75); opacity: 0.55; }
+	100% { transform: scale(1.75); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.anim-wave { animation: wave-drift 16s ease-in-out infinite alternate; }
+	.anim-wave-slow { animation: wave-drift-slow 22s ease-in-out infinite alternate; }
+	.anim-tide-dot { transform-box: fill-box; transform-origin: center; animation: tide-dot 4.5s ease-in-out infinite; }
+	.anim-ring { transform-box: fill-box; transform-origin: center; animation: ring-breathe 6s ease-in-out infinite; }
+	.anim-ring-2 { animation-delay: -2s; }
+	.anim-ring-3 { animation-delay: -4s; }
+	.anim-fade-up { animation: fade-up 0.5s cubic-bezier(0.2, 0, 0, 1) both; }
+	.anim-draw { stroke-dasharray: var(--len, 1000); animation: draw-line 1.4s cubic-bezier(0.2, 0, 0, 1) both; }
+	.anim-water-ripple { animation: water-ripple 1.8s cubic-bezier(0.2, 0, 0, 1) forwards; }
+	.anim-water-ripple-2 { animation: water-ripple 2.2s cubic-bezier(0.2, 0, 0, 1) 0.35s forwards; }
+	.lift { transition: transform var(--dur-drawer) cubic-bezier(0.2, 0, 0, 1), box-shadow var(--dur-drawer) ease-out, border-color var(--dur-state) ease-out; }
+	.lift:hover { transform: translateY(-3px); }
+	.press:active { transform: scale(0.97); }
+}
+
+/* Transisi halaman & ganti tema: cross-fade lembut */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 260ms;
+	animation-timing-function: ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+@media print {
+	@page {
+		margin: 14mm;
+	}
+
+	:root,
+	[data-theme='dark'] {
+		--canvas: #ffffff;
+		--surface: #ffffff;
+		--subtle: #f6f9fb;
+		--border: #cbd5e1;
+		--ink: #0f172a;
+		--ink-2: #334155;
+		--ink-3: #475569;
+		color-scheme: light;
+	}
+
+	html,
+	body {
+		background: #ffffff !important;
+		color: #0f172a !important;
+	}
+
+	section,
+	article,
+	aside {
+		break-inside: avoid;
+	}
+}

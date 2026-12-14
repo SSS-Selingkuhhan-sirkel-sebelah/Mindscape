@@ -1,0 +1,285 @@
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { Phone, Copy, Check, ArrowLeft, Wind, Pause, Play } from '@lucide/svelte';
+	import { slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import BrandMark from '#lib/components/domain/BrandMark.svelte';
+	import Eyebrow from '#lib/components/ui/Eyebrow.svelte';
+	import AccentText from '#lib/components/ui/AccentText.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { HELP_RESOURCES } from '#lib/mock/features.js';
+	import { toast } from '#lib/stores/toast.svelte.js';
+	import { DURATION, motionSafe } from '#lib/utils/motion.js';
+	import { reveal } from '#lib/utils/reveal.js';
+
+	let copied = $state(false);
+
+	// Panduan napas opsional yang sangat tenang (tidak memaksa, tertutup secara default).
+	let breathOpen = $state(false);
+	let breathActive = $state(false);
+	let breathPhaseIdx = $state(0);
+	let breathTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const BREATH_PHASES = [
+		{ label: 'Tarik napas perlahan…', sub: '4 hitungan', ms: 4000, scale: 'scale-100' },
+		{ label: 'Tahan sebentar…', sub: '2 hitungan', ms: 2000, scale: 'scale-100' },
+		{ label: 'Hembuskan pelan…', sub: '6 hitungan', ms: 6000, scale: 'scale-75' }
+	] as const;
+
+	const currentPhase = $derived(BREATH_PHASES[breathPhaseIdx]);
+
+	function clearBreathTimer() {
+		if (breathTimer) {
+			clearTimeout(breathTimer);
+			breathTimer = undefined;
+		}
+	}
+
+	function scheduleNextPhase() {
+		clearBreathTimer();
+		if (!breathActive) return;
+		breathTimer = setTimeout(() => {
+			breathPhaseIdx = (breathPhaseIdx + 1) % BREATH_PHASES.length;
+			scheduleNextPhase();
+		}, BREATH_PHASES[breathPhaseIdx].ms);
+	}
+
+	function toggleBreathPanel() {
+		breathOpen = !breathOpen;
+		if (breathOpen) {
+			breathPhaseIdx = 0;
+			breathActive = true;
+			scheduleNextPhase();
+		} else {
+			breathActive = false;
+			clearBreathTimer();
+		}
+	}
+
+	function toggleBreathPause() {
+		breathActive = !breathActive;
+		if (breathActive) {
+			scheduleNextPhase();
+		} else {
+			clearBreathTimer();
+		}
+	}
+
+	onDestroy(clearBreathTimer);
+
+	async function copyNumber() {
+		try {
+			await navigator.clipboard.writeText(HELP_RESOURCES.hotline.copyValue);
+			copied = true;
+			toast.push(`Nomor ${HELP_RESOURCES.hotline.copyValue} disalin.`, 'teal');
+			setTimeout(() => (copied = false), 2500);
+		} catch {
+			toast.push(`Catat nomor: ${HELP_RESOURCES.hotline.copyValue}`, 'neutral');
+		}
+	}
+</script>
+
+<svelte:head>
+	<title>Layanan Bantuan · Mindscape</title>
+</svelte:head>
+
+<!-- Layar tenang non-alarmis: tanpa merah, tanpa chat AI, tanpa saran otomatis -->
+<div class="flex min-h-dvh flex-col bg-canvas text-ink">
+	<!-- Minimal Top Bar (No sidebar, zero distractions) -->
+	<header class="w-full border-b border-border bg-canvas">
+		<div class="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-8">
+			<BrandMark href="/" />
+			<a
+				href="/app"
+				class="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-2 transition-colors duration-[var(--dur-state)] hover:bg-subtle hover:text-heading"
+			>
+				<ArrowLeft class="size-4" aria-hidden="true" />
+				<span>Kembali ke Ringkasan</span>
+			</a>
+		</div>
+	</header>
+
+	<!-- Centered Calm Support Card (Stitch 1:1) -->
+	<main class="flex flex-1 items-center justify-center px-4 py-8 sm:px-8 sm:py-12">
+		<article
+			aria-label="Layar Bantuan dan Dukungan"
+			class="flex w-full max-w-[640px] flex-col gap-6 rounded-[20px] border border-teal/40 bg-surface p-6 shadow-soft sm:p-10"
+			use:reveal
+		>
+			<!-- Calm Pill + Heading + Empathetic Copy -->
+			<header class="flex flex-col gap-4">
+				<div>
+					<Eyebrow tone="teal">Dukungan &amp; bantuan</Eyebrow>
+				</div>
+
+				<h1 class="font-display text-display-mobile font-semibold text-heading sm:text-[34px] sm:leading-[40px]">
+					Kamu tidak harus menghadapi ini <AccentText class="!text-teal">sendirian.</AccentText>
+				</h1>
+
+				<p class="text-[15px] leading-relaxed text-ink-2 sm:text-base">
+					Terima kasih sudah memberi tahu. Mindscape bukan alat diagnosis medis dan tidak dapat menggantikan dukungan
+					tenaga profesional, namun bantuan yang aman selalu tersedia untukmu.
+				</p>
+			</header>
+
+			<!-- Primary Calm Helpline Box (119 ext. 8) -->
+			<div class="flex flex-col gap-2.5">
+				<section
+					aria-label="Layanan Kesehatan Jiwa Kemenkes"
+					class="relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-teal/40 bg-teal-subtle p-6"
+				>
+					<!-- Subtle Calm Teal Wave Contours (Stitch parity) -->
+					<svg
+						viewBox="0 0 260 120"
+						class="pointer-events-none absolute right-0 bottom-0 h-28 w-56 opacity-90"
+						aria-hidden="true"
+					>
+						<path
+							d="M 40,95 C 95,88 145,98 200,90 C 225,86 245,84 260,84"
+							fill="none"
+							stroke="var(--teal)"
+							stroke-opacity="0.22"
+							stroke-width="1.5"
+							stroke-linecap="round"
+						/>
+						<path
+							d="M 65,108 C 115,102 165,110 215,103 C 235,100 248,98 260,98"
+							fill="none"
+							stroke="var(--teal)"
+							stroke-opacity="0.16"
+							stroke-width="1.5"
+							stroke-linecap="round"
+						/>
+						<path
+							d="M 90,82 C 135,76 180,84 225,77 C 242,74 252,73 260,73"
+							fill="none"
+							stroke="var(--teal)"
+							stroke-opacity="0.14"
+							stroke-width="1.2"
+							stroke-linecap="round"
+						/>
+					</svg>
+
+					<span class="relative z-10 text-sm font-semibold text-teal">
+						{HELP_RESOURCES.hotline.name}
+					</span>
+
+					<div class="font-metric relative z-10 text-[32px] leading-tight font-semibold text-heading sm:text-[38px]">
+						{HELP_RESOURCES.hotline.numberDisplay}
+					</div>
+
+					<p class="relative z-10 text-sm leading-relaxed text-ink-2">
+						Hubungi layanan dukungan awal kesehatan jiwa atau fasilitas kesehatan terdekat.
+					</p>
+
+					<div class="relative z-10 flex flex-wrap items-center gap-3 pt-1">
+						<Button href={HELP_RESOURCES.hotline.telHref} variant="deep" shape="pill" size="lg" icon={Phone}>
+							Hubungi 119 ext. 8
+						</Button>
+						<Button
+							variant="outline"
+							shape="pill"
+							size="lg"
+							icon={copied ? Check : Copy}
+							onclick={copyNumber}
+						>
+							{copied ? 'Nomor tersalin' : 'Salin nomor'}
+						</Button>
+					</div>
+				</section>
+
+				<p class="px-1 text-xs leading-relaxed text-ink-2">
+					Dalam kondisi darurat fisik langsung, hubungi layanan darurat 112 atau IGD terdekat.
+				</p>
+			</div>
+
+			<!-- Panduan Napas Opsional yang Sangat Tenang -->
+			<section aria-label="Panduan napas singkat opsional" class="rounded-2xl border border-border bg-canvas">
+				<button
+					type="button"
+					aria-expanded={breathOpen}
+					aria-controls="calm-breathing-guide"
+					onclick={toggleBreathPanel}
+					class="flex min-h-12 w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors duration-[var(--dur-state)] hover:bg-subtle/60"
+				>
+					<span class="flex items-center gap-2.5">
+						<Wind class="size-4 shrink-0 text-teal" aria-hidden="true" />
+						<span class="text-sm font-semibold text-heading">Ingin menarik napas perlahan sejenak?</span>
+					</span>
+					<span class="rounded-full border border-teal/40 bg-teal-subtle px-3 py-1 text-xs font-medium text-teal">
+						{breathOpen ? 'Tutup' : 'Opsional'}
+					</span>
+				</button>
+
+				{#if breathOpen}
+					<div
+						id="calm-breathing-guide"
+						transition:slide={{ duration: motionSafe(DURATION.drawer), easing: cubicOut }}
+						class="flex flex-col items-center gap-4 border-t border-border px-5 py-6 text-center"
+					>
+						<div class="relative flex size-32 items-center justify-center">
+							<span
+								class="anim-ring absolute inset-0 rounded-full border border-teal/30 bg-teal-subtle/60"
+								aria-hidden="true"
+							></span>
+							<span
+								class="flex size-24 items-center justify-center rounded-full border border-teal/50 bg-teal/15 transition-transform duration-[4000ms] ease-in-out motion-reduce:transition-none {breathActive
+									? currentPhase.scale
+									: 'scale-90'}"
+							>
+								<span class="size-10 rounded-full bg-teal/30"></span>
+							</span>
+						</div>
+
+						<div class="space-y-1" aria-live="polite">
+							<p class="font-display text-lg font-medium text-heading">
+								{breathActive ? currentPhase.label : 'Dijeda sejenak'}
+							</p>
+							<p class="font-metric text-xs text-ink-3">
+								{breathActive ? currentPhase.sub : 'Ikuti ritme yang paling nyaman untukmu'}
+							</p>
+						</div>
+
+						<Button
+							variant="support"
+							shape="pill"
+							icon={breathActive ? Pause : Play}
+							onclick={toggleBreathPause}
+						>
+							{breathActive ? 'Jeda sejenak' : 'Lanjutkan napas'}
+						</Button>
+					</div>
+				{/if}
+			</section>
+
+			<!-- Secondary Support Box (Stitch parity) -->
+			<section
+				aria-label="Langkah kecil yang bisa dilakukan"
+				class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5"
+			>
+				<h2 class="text-base font-semibold text-heading">Langkah kecil yang bisa kamu lakukan sekarang</h2>
+				<ul class="flex flex-col gap-2.5">
+					{#each HELP_RESOURCES.steps as step (step.title)}
+						<li class="flex items-start gap-2.5 text-sm leading-relaxed text-ink-2">
+							<span class="mt-2 size-1.5 shrink-0 rounded-full bg-teal" aria-hidden="true"></span>
+							<span>
+								<strong class="font-semibold text-heading">{step.title}.</strong>
+								{step.body}
+							</span>
+						</li>
+					{/each}
+				</ul>
+			</section>
+
+			<!-- Calm Bottom Row (Stitch parity) -->
+			<footer
+				class="flex flex-col gap-4 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between"
+			>
+				<p class="max-w-xs text-xs leading-relaxed text-ink-3">
+					Selama layar bantuan ini aktif, semua langkah ringan dan saran otomatis dihentikan sementara.
+				</p>
+				<Button href="/app" variant="outline" shape="pill">Kembali ke Ringkasan</Button>
+			</footer>
+		</article>
+	</main>
+</div>

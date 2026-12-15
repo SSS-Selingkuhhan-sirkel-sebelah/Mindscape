@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="id">
+<html lang="id" data-theme="light">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
+		<script>
+			(function () {
+				try {
+					var saved = localStorage.getItem('mindscape-theme-v2');
+					var theme = saved === 'dark' || saved === 'system' || saved === 'light' ? saved : 'light';
+					document.documentElement.setAttribute('data-theme', theme);
+				} catch {
+					document.documentElement.setAttribute('data-theme', 'light');
+				}
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

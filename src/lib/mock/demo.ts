@@ -26,38 +26,38 @@ function addDays(isoDate: string, delta: number): string {
 // Data 30 hari deterministik (tanpa Math.random) untuk persona Rani.
 // Hari ke-26 s/d 30 (termasuk DEMO_TODAY) memperlihatkan episode stres menjelang tenggat UAS.
 const RAW_30_DAYS: Array<
-	[stress: number, focus: number, sleep: number, wpm: number, tabLeaves: number, mood: number, energy: number, subStress: number, tags: string[], episode?: boolean]
+	[stress: number, focus: number, sleep: number, screenTime: number, tabLeaves: number, mood: number, energy: number, subStress: number, tags: string[], episode?: boolean]
 > = [
-	[48, 76, 7.5, 54, 4, 4, 4, 2, ['Olahraga']],
-	[51, 74, 7.0, 53, 5, 4, 4, 2, ['Tugas kuliah']],
-	[53, 72, 7.0, 52, 5, 3, 4, 2, ['Tugas kuliah']],
-	[49, 78, 7.5, 55, 4, 4, 4, 2, ['Tidur cukup']],
-	[52, 75, 7.0, 53, 5, 4, 3, 2, ['Organisasi']],
-	[46, 77, 8.0, 54, 3, 5, 4, 1, ['Istirahat']],
-	[47, 75, 7.5, 53, 4, 4, 4, 2, ['Tidur cukup']],
-	[54, 73, 7.0, 52, 6, 3, 3, 3, ['Tugas kuliah']],
-	[56, 71, 6.5, 51, 6, 3, 3, 3, ['Rapat padat']],
-	[53, 74, 7.0, 52, 5, 4, 4, 2, ['Tugas kuliah']],
-	[55, 72, 7.0, 51, 6, 3, 3, 3, ['Organisasi']],
-	[50, 76, 7.5, 53, 4, 4, 4, 2, ['Olahraga']],
-	[48, 77, 8.0, 54, 4, 4, 4, 2, ['Istirahat']],
-	[52, 74, 7.0, 52, 5, 4, 3, 2, ['Tugas kuliah']],
-	[55, 71, 6.5, 51, 6, 3, 3, 3, ['Tugas kuliah']],
-	[57, 70, 6.5, 50, 7, 3, 3, 3, ['Kurang tidur']],
-	[54, 73, 7.0, 52, 5, 4, 3, 2, ['Tugas kuliah']],
-	[51, 75, 7.5, 53, 5, 4, 4, 2, ['Olahraga']],
-	[49, 76, 7.5, 54, 4, 4, 4, 2, ['Tidur cukup']],
-	[53, 73, 7.0, 52, 5, 3, 4, 2, ['Tugas kuliah']],
-	[56, 70, 6.5, 51, 6, 3, 3, 3, ['Deadline']],
-	[58, 69, 6.5, 50, 7, 3, 3, 3, ['Deadline']],
-	[55, 72, 7.0, 51, 6, 3, 3, 3, ['Tugas kuliah']],
-	[54, 73, 7.0, 52, 5, 4, 3, 2, ['Organisasi']],
-	[59, 68, 6.5, 49, 7, 3, 3, 3, ['Deadline', 'Kurang tidur']],
-	[63, 66, 6.0, 48, 9, 3, 2, 4, ['Deadline', 'Kurang tidur'], true],
-	[66, 64, 6.0, 47, 10, 2, 2, 4, ['Tugas kuliah', 'Kurang tidur'], true],
-	[68, 63, 5.5, 46, 11, 2, 2, 4, ['Deadline', 'Kurang tidur'], true],
-	[70, 62, 5.5, 45, 11, 2, 2, 4, ['Deadline', 'Kurang tidur'], true],
-	[72, 61, 5.5, 44, 12, 2, 2, 4, ['Deadline', 'Kurang tidur'], true]
+	[48, 76, 7.5, 5.4, 4, 4, 4, 2, ['Olahraga']],
+	[51, 74, 7.0, 5.8, 5, 4, 4, 2, ['Tugas kuliah']],
+	[53, 72, 7.0, 6.0, 5, 3, 4, 2, ['Tugas kuliah']],
+	[49, 78, 7.5, 5.3, 4, 4, 4, 2, ['Tidur cukup']],
+	[52, 75, 7.0, 5.9, 5, 4, 3, 2, ['Organisasi']],
+	[46, 77, 8.0, 5.0, 3, 5, 4, 1, ['Istirahat']],
+	[47, 75, 7.5, 5.5, 4, 4, 4, 2, ['Tidur cukup']],
+	[54, 73, 7.0, 6.2, 6, 3, 3, 3, ['Tugas kuliah']],
+	[56, 71, 6.5, 6.5, 6, 3, 3, 3, ['Rapat padat']],
+	[53, 74, 7.0, 6.0, 5, 4, 4, 2, ['Tugas kuliah']],
+	[55, 72, 7.0, 6.3, 6, 3, 3, 3, ['Organisasi']],
+	[50, 76, 7.5, 5.6, 4, 4, 4, 2, ['Olahraga']],
+	[48, 77, 8.0, 5.2, 4, 4, 4, 2, ['Istirahat']],
+	[52, 74, 7.0, 5.9, 5, 4, 3, 2, ['Tugas kuliah']],
+	[55, 71, 6.5, 6.4, 6, 3, 3, 3, ['Tugas kuliah']],
+	[57, 70, 6.5, 6.6, 7, 3, 3, 3, ['Kurang tidur']],
+	[54, 73, 7.0, 6.1, 5, 4, 3, 2, ['Tugas kuliah']],
+	[51, 75, 7.5, 5.7, 5, 4, 4, 2, ['Olahraga']],
+	[49, 76, 7.5, 5.4, 4, 4, 4, 2, ['Tidur cukup']],
+	[53, 73, 7.0, 6.0, 5, 3, 4, 2, ['Tugas kuliah']],
+	[56, 70, 6.5, 6.5, 6, 3, 3, 3, ['Deadline']],
+	[58, 69, 6.5, 6.7, 7, 3, 3, 3, ['Deadline']],
+	[55, 72, 7.0, 6.2, 6, 3, 3, 3, ['Tugas kuliah']],
+	[54, 73, 7.0, 6.0, 5, 4, 3, 2, ['Organisasi']],
+	[59, 68, 6.5, 6.8, 7, 3, 3, 3, ['Deadline', 'Kurang tidur']],
+	[63, 66, 6.0, 7.1, 9, 3, 2, 4, ['Deadline', 'Kurang tidur'], true],
+	[66, 64, 6.0, 7.4, 10, 2, 2, 4, ['Tugas kuliah', 'Kurang tidur'], true],
+	[68, 63, 5.5, 7.7, 11, 2, 2, 4, ['Deadline', 'Kurang tidur'], true],
+	[70, 62, 5.5, 8.0, 11, 2, 2, 4, ['Deadline', 'Kurang tidur'], true],
+	[72, 61, 5.5, 8.2, 12, 2, 2, 4, ['Deadline', 'Kurang tidur'], true]
 ];
 
 export const DEMO_30_DAYS: DailyMetric[] = RAW_30_DAYS.map((row, idx) => {
@@ -69,7 +69,7 @@ export const DEMO_30_DAYS: DailyMetric[] = RAW_30_DAYS.map((row, idx) => {
 		baselineStress: 54,
 		focus: row[1],
 		sleepHours: row[2],
-		wpm: row[3],
+		screenTimeHours: row[3],
 		tabLeaves: row[4],
 		mood: row[5],
 		energy: row[6],
@@ -98,9 +98,11 @@ export const TODAY_SUMMARY: TodaySummary = {
 		hours: 5.5,
 		baseline: 7.0
 	},
+	screenTime: {
+		hours: 8.2,
+		baselineHours: 6.0
+	},
 	typing: {
-		wpm: 44,
-		baselineWpm: 52,
 		errorRatePct: 9.4,
 		baselineErrorPct: 5.2,
 		pauseMs: 680,
@@ -122,7 +124,7 @@ export const TODAY_SUMMARY: TodaySummary = {
 		headline: 'Beban kognitifmu naik 3 hari terakhir — sisipkan jeda 10 menit sebelum lanjut.',
 		body: 'Skor stres 72 (+1,8σ di atas baseline 54) bersamaan dengan tidur 5,5 jam dan pindah tab yang lebih sering di siang hari.',
 		fallbackBody:
-			'Skor stres 72 (+1,8σ dari baseline 54), fokus 61, dan tidur 5,5 jam. Pertimbangkan memecah tugas berat ke jam emas 09:00–11:30 dan ambil jeda 10 menit.',
+			'Skor stres 72 (+1,8σ dari baseline 54), fokus 61, dan tidur 5,5 jam. Pertimbangkan memecah tugas berat ke jam produktif 09:00–11:30 dan ambil jeda 10 menit.',
 		actionLabel: 'Bahas bersama Coach AI',
 		actionHref: '/app/coach'
 	},
@@ -146,13 +148,13 @@ export const TODAY_SUMMARY: TodaySummary = {
 			note: 'Tidur di bawah baseline 3 malam berturut-turut.'
 		},
 		{
-			id: 'typing_wpm',
-			label: 'Kecepatan ketik & jeda',
-			current: '44 WPM · jeda 680 ms',
-			baseline: '52 WPM · jeda 420 ms',
-			delta: '−15%',
-			direction: 'down',
-			note: 'Irama ketik melambat tanpa menyimpan isi teks yang kamu tulis.'
+			id: 'screen_time',
+			label: 'Screen time harian',
+			current: '8,2 jam',
+			baseline: '6,0 jam',
+			delta: '+37%',
+			direction: 'up',
+			note: 'Durasi menatap layar meningkat tanpa menyimpan isi teks atau nama situs yang dibuka.'
 		}
 	]
 };
@@ -200,7 +202,7 @@ export const LANDING_DATA = {
 		{
 			id: 'passive',
 			title: 'Sensing pasif + check-in 30 detik',
-			body: 'Membaca ritme ketik, jeda, dan pindah tab langsung di Focus Room tanpa perlu memasang ekstensi browser.'
+			body: 'Membaca screen time, jeda, dan pindah tab langsung di Focus Room tanpa perlu memasang ekstensi browser.'
 		},
 		{
 			id: 'baseline',
@@ -210,7 +212,7 @@ export const LANDING_DATA = {
 		{
 			id: 'preventive',
 			title: 'Preventif, bukan sekadar reaktif',
-			body: 'Focus DNA memetakan jam emas dan jam lesu, sementara prediksi 7 hari memberi ruang untuk menyesuaikan beban lebih awal.'
+			body: 'Focus DNA memetakan jam produktif dan jam lesu, sementara prediksi 7 hari memberi ruang untuk menyesuaikan beban lebih awal.'
 		},
 		{
 			id: 'explainable',

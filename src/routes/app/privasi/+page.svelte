@@ -10,6 +10,7 @@
 	import { consent } from '#lib/stores/consent.svelte.js';
 	import { checkin } from '#lib/stores/checkin.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
+	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { reveal } from '#lib/utils/reveal.js';
 	import type { ConsentState } from '#lib/types/domain.js';
@@ -24,6 +25,7 @@
 	function confirmDeleteAll() {
 		baselineStatus.clearAllData();
 		checkin.reset();
+		productiveTime.reset();
 		consent.disableAll();
 		confirmOpen = false;
 		toast.push('Seluruh data lokal berhasil dihapus.', 'teal');
@@ -123,10 +125,10 @@
 			as="section"
 			aria-label="Hapus Semua Data Permanen"
 			padding="lg"
-			class="flex flex-col gap-5 rounded-2xl sm:flex-row sm:items-center sm:justify-between"
+			class="flex flex-col gap-5 rounded-2xl border-danger-border bg-danger-tint/35 sm:flex-row sm:items-center sm:justify-between"
 		>
 		<div class="max-w-md space-y-1.5">
-			<h2 class="font-display text-headline-md font-medium text-heading">Hapus Semua Data Permanen</h2>
+			<h2 class="font-display text-headline-md font-medium text-danger-ink">Hapus Semua Data Permanen</h2>
 			<p class="text-sm leading-relaxed text-ink-2">
 				Menghapus permanen seluruh riwayat check-in, baseline personal, sesi Focus Room, langkah ringan, dan log coach
 				dalam satu klik.
@@ -139,8 +141,14 @@
 					Pulihkan data demo
 				</Button>
 			{/if}
-			<Button variant="destructive" shape="pill" icon={Trash2} onclick={() => (confirmOpen = true)}>
-				Hapus semua data
+			<Button
+				variant="destructive"
+				shape="pill"
+				icon={Trash2}
+				disabled={baselineStatus.dataCleared}
+				onclick={() => (confirmOpen = true)}
+			>
+				{baselineStatus.dataCleared ? 'Data sudah dihapus' : 'Hapus semua data'}
 			</Button>
 		</div>
 		</Card>

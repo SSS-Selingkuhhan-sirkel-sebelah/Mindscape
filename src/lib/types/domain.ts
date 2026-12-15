@@ -7,7 +7,7 @@ export interface DailyMetric {
 	baselineStress: number;
 	focus: number; // 0-100
 	sleepHours: number;
-	wpm: number;
+	screenTimeHours: number;
 	tabLeaves: number;
 	mood: number; // 1-5
 	energy: number; // 1-5
@@ -45,9 +45,11 @@ export interface TodaySummary {
 		hours: number;
 		baseline: number;
 	};
+	screenTime: {
+		hours: number;
+		baselineHours: number;
+	};
 	typing: {
-		wpm: number;
-		baselineWpm: number;
 		errorRatePct: number;
 		baselineErrorPct: number;
 		pauseMs: number;
@@ -95,6 +97,8 @@ export interface CheckinEntry {
 	energy: number;
 	subjectiveStress: number;
 	sleepHours: number;
+	bedTime?: string;
+	wakeTime?: string;
 	tags: string[];
 	updatedAt: string;
 }

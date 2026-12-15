@@ -33,9 +33,9 @@
 	import { formatSigma } from '#lib/utils/format.js';
 
 	// Nilai contoh khusus halaman QA (bukan data aplikasi).
-	const sample = { stress: 72, sigma: 1.8, wpm: 52, golden: '09:00–11:30' };
+	const sample = { stress: 72, sigma: 1.8, screenTime: '8,2 jam', golden: '09:00–11:30' };
 
-	let themeChoice = $state<ThemeChoice>(theme.choice);
+	let themeChoice = $derived<ThemeChoice>(theme.choice);
 	let loading = $state(false);
 	let consentTyping = $state(false);
 	let consentTab = $state(true);
@@ -121,7 +121,7 @@
 				<div class="flex flex-wrap gap-2">
 					<Pill metric>{sample.stress}/100</Pill>
 					<Pill metric tone="amber">{formatSigma(sample.sigma)}</Pill>
-					<Pill metric tone="ocean">{sample.wpm} WPM</Pill>
+					<Pill metric tone="ocean">{sample.screenTime}</Pill>
 					<Pill metric tone="teal">{sample.golden}</Pill>
 				</div>
 			</Card>
@@ -167,7 +167,7 @@
 			{@render heading('03', 'Input', 'Toggle role=switch, grup pilihan radiogroup, stepper spinbutton.')}
 			<div class="grid gap-6 lg:grid-cols-2">
 				<Card class="space-y-4">
-					<Toggle bind:checked={consentTyping} label="Pola ketik dan jeda" description="Hanya kecepatan dan jeda, bukan isi ketikan." />
+					<Toggle bind:checked={consentTyping} label="Screen time dan jeda" description="Hanya durasi layar dan jeda, bukan isi ketikan." />
 					<Toggle bind:checked={consentTab} label="Pindah tab" description="Hanya jumlah, tanpa nama situs." />
 					<Toggle label="Idle (nonaktif)" description="Contoh state disabled." disabled />
 				</Card>

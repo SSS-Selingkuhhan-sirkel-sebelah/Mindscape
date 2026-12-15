@@ -6,6 +6,7 @@
 	import Card from '#lib/components/ui/Card.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
+	import { SAFETY_HOTLINE } from '#lib/config/safety.js';
 	import { checkSafetyText } from '#lib/safety.js';
 	import { COACH_DATA, type CoachMessage } from '#lib/mock/features.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
@@ -24,9 +25,9 @@
 
 	const QUICK_PROMPTS = [
 		{
-			label: 'Bagaimana atur jadwal besok?',
+			label: 'Atur jadwal besok',
 			reply:
-				'Besok simpan 1 tugas berat di jam emasmu (09:00–11:30) dalam blok 50 menit, lalu alihkan tugas ringan seperti membalas pesan ke pukul 14:00–15:30 agar tidak memaksa konsentrasi saat energi turun.'
+				'Besok simpan 1 tugas berat di jam produktifmu (09:00–11:30) dalam blok 50 menit, lalu alihkan tugas ringan seperti membalas pesan ke pukul 14:00–15:30 agar tidak memaksa konsentrasi saat energi turun.'
 		},
 		{
 			label: 'Kenapa stresku naik?',
@@ -34,13 +35,14 @@
 				'Dari ringkasan angkanya, dua pemicu terbesar adalah tidur 5,5 jam selama 3 malam (di bawah baseline 7,0 jam) dan pindah tab yang naik ke 12 kali per 5 menit di siang hari. Kombinasi ini membuat skor stres naik ke 72 (+1,8σ).'
 		},
 		{
-			label: 'Bantu pilih 1 tugas dulu',
+			label: 'Pilih 1 tugas dulu',
 			reply:
 				'Dengan skor fokus 61 sore ini, pilih bagian paling ringkas yang bisa tuntas dalam 20–25 menit — misalnya merapikan kerangka atau daftar pustaka — lalu beri jeda mata sebelum lanjut.'
 		}
 	] as const;
 
-	let messages = $state<CoachMessage[]>(COACH_DATA.initialMessages.map((m) => ({ ...m })));
+	// Pesan pembuka sudah tampil rapi di atas stream — hindari duplikasi isi yang sama.
+	let messages = $state<CoachMessage[]>([]);
 	let draft = $state('');
 	let replying = $state(false);
 	let userTurns = $state(0);
@@ -100,42 +102,27 @@
 </script>
 
 <Card padding="none" class="flex flex-col overflow-hidden rounded-2xl {className}">
-	<!-- Header Strip (Stitch editorial style) -->
+	<!-- Header Strip -->
 	<div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4 sm:px-6">
-		<div class="flex items-center gap-2.5">
-			<h2 class="font-display text-headline-md font-medium text-heading">Coach Mindscape</h2>
-		</div>
+		<h2 class="font-display text-headline-md font-medium text-heading">Coach Mindscape</h2>
 		<span class="font-metric rounded-full border border-border bg-canvas px-3 py-1 text-xs text-ink-2">
 			{userTurns}/{MAX_TURNS} giliran
 		</span>
 	</div>
 
-	<!-- Honest Inline Privacy Banner -->
-	<div class="flex items-start gap-2.5 border-b border-border bg-teal-subtle px-5 py-2.5 sm:px-6">
-		<span class="mt-1.5 size-2 shrink-0 rounded-full bg-teal" aria-hidden="true"></span>
-		<p class="text-[13px] leading-[18px] font-medium text-teal">
-			Data pelacakan dikirim sebagai angka. Pesan yang kamu tulis di sini juga dibaca AI.
-		</p>
-	</div>
-
-	<!-- Editorial Message Flow (No robot avatars) -->
+	<!-- Editorial Message Flow -->
 	<div
 		bind:this={streamEl}
-		class="flex max-h-[460px] flex-col gap-5 overflow-y-auto p-5 sm:p-6"
+		class="flex min-h-[260px] max-h-[460px] flex-col gap-5 overflow-y-auto p-5 sm:p-6"
 		aria-live="polite"
 	>
-		<!-- Pesan pembuka editorial khas Stitch + disclosure "Kenapa saya bilang ini?" -->
+		<!-- Satu pesan pembuka ringkas + disclosure "Kenapa saya bilang ini?" -->
 		<article class="flex max-w-[96%] flex-col gap-3">
 			<p class="font-display text-[20px] leading-[26px] font-medium text-heading sm:text-headline-md">
 				Ritmemu dua hari terakhir terasa <AccentText>lebih padat</AccentText> dari biasanya.
 			</p>
 			<p class="text-[15px] leading-relaxed text-ink-2">
-				Skor stresmu hari ini di
-				<span class="font-metric font-medium text-heading">72 (+1,8σ)</span>
-				dengan tidur rata-rata
-				<span class="font-metric font-medium text-heading">5,5 jam</span>
-				dan fokus mulai turun sekitar pukul
-				<span class="font-metric font-medium text-heading">14:00</span>. Mau kita coba ringankan beban sore ini?
+				Mau kita ringankan bagian jadwal yang terasa paling berat sore ini?
 			</p>
 
 			<div class="flex flex-col gap-2">
@@ -144,7 +131,7 @@
 					aria-expanded={whyOpen}
 					aria-controls="coach-why-box"
 					onclick={() => (whyOpen = !whyOpen)}
-					class="inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border border-border bg-canvas px-3.5 py-1.5 text-xs font-semibold text-ocean transition-colors duration-[var(--dur-state)] hover:bg-subtle"
+					class="inline-flex min-h-9 items-center gap-1.5 self-start rounded-full border border-border bg-canvas px-3.5 py-1 text-xs font-semibold text-ocean transition-colors duration-[var(--dur-state)] hover:bg-subtle"
 				>
 					<span>Kenapa saya bilang ini?</span>
 					<ChevronDown
@@ -187,7 +174,7 @@
 			</div>
 		{/each}
 
-		<!-- Indikator mengetik titik-titik lembut -->
+		<!-- Indikator mengetik -->
 		{#if replying}
 			<div
 				role="status"
@@ -205,25 +192,22 @@
 						style="animation-delay: 400ms"
 					></span>
 				</span>
-				<span class="text-xs text-ink-3">Coach sedang menyusun tanggapan…</span>
+				<span class="text-xs text-ink-3">Menyusun tanggapan…</span>
 			</div>
 		{/if}
 	</div>
 
 	<!-- Bottom Composer Area -->
-	<div class="flex flex-col gap-3 border-t border-border bg-surface p-4 sm:p-6">
+	<div class="flex flex-col gap-3 border-t border-border bg-surface p-4 sm:p-5">
 		{#if isLimitReached}
 			<div
 				class="flex items-start gap-2.5 rounded-xl border border-amber/40 bg-amber-tint p-3.5 text-sm text-amber-ink"
 			>
 				<Clock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-				<p>
-					Batas percakapan singkat sesi ini sudah tercapai agar refleksi tetap ringan. Coba ambil satu langkah ringan di
-					samping, lalu kembali lagi nanti.
-				</p>
+				<p>Batas sesi singkat tercapai. Coba satu langkah ringan di samping, lalu kembali nanti.</p>
 			</div>
 		{:else}
-			<!-- Prompt chip cepat yang bisa diklik -->
+			<!-- Prompt cepat -->
 			<div class="flex flex-wrap items-center gap-2" aria-label="Saran pertanyaan cepat">
 				{#each QUICK_PROMPTS as chip (chip.label)}
 					<button
@@ -240,14 +224,14 @@
 
 			<form onsubmit={handleSubmit} class="flex flex-col gap-2">
 				<div class="flex items-center gap-2">
-					<label for="coach-input" class="sr-only">Tulis refleksi singkatmu</label>
+					<label for="coach-input" class="sr-only">Tulis pesan singkat</label>
 					<input
 						bind:this={inputEl}
 						id="coach-input"
 						type="text"
 						bind:value={draft}
 						maxlength={MAX_CHARS}
-						placeholder="Tulis refleksi singkatmu (maks. 280 karakter)…"
+						placeholder="Tulis pesan singkat…"
 						class="min-h-11 min-w-0 flex-1 rounded-full border border-border-strong bg-canvas px-4 py-2.5 text-[15px] text-ink placeholder:text-ink-3 focus-visible:border-ocean"
 					/>
 					<Button
@@ -263,13 +247,15 @@
 					</Button>
 				</div>
 
-				<div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
-					<p class="text-ink-3">
-						Bukan layanan terapi/medis · Jika sedang berat, hubungi
-						<a href="/bantuan" class="font-medium text-teal hover:underline">Layanan Kemenkes 119 ext. 8</a>.
-					</p>
+				<div class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-ink-3">
+					<span>
+						Pesan ini dibaca AI ·
+						<a href="/bantuan" class="font-medium text-teal hover:underline"
+							>{SAFETY_HOTLINE.shortName} {SAFETY_HOTLINE.numberDisplay}</a
+						>
+					</span>
 					<span class="font-metric shrink-0 {remainingChars < 30 ? 'text-amber-ink' : 'text-ink-3'}">
-						Sisa {remainingChars} karakter
+						{draft.length}/{MAX_CHARS}
 					</span>
 				</div>
 			</form>

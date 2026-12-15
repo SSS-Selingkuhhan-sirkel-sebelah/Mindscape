@@ -14,10 +14,12 @@
 	import BaselineLearningCard from '#lib/components/domain/BaselineLearningCard.svelte';
 	import TrendChart from '#lib/components/domain/TrendChart.svelte';
 	import MicroBreakCard from '#lib/components/domain/MicroBreakCard.svelte';
+	import ProductiveNoticePopup from '#lib/components/domain/ProductiveNoticePopup.svelte';
 	import { DEMO_TODAY, TODAY_SUMMARY, formatIndonesianDate } from '#lib/mock/demo.js';
 	import { MICRO_BREAKS } from '#lib/mock/should.js';
 	import { checkin } from '#lib/stores/checkin.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
+	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
 	import { formatNumber, formatSigma } from '#lib/utils/format.js';
 	import { revealGroup } from '#lib/utils/reveal.js';
 
@@ -65,11 +67,16 @@
 		TODAY_SUMMARY.confidence.charAt(0).toUpperCase() + TODAY_SUMMARY.confidence.slice(1)
 	);
 
-	// Persentase bar komparatif terhadap baseline (baseline ditempatkan sekitar ~85% agar jelas)
-	const typingBarPct = $derived(
-		Math.min(100, Math.round((TODAY_SUMMARY.typing.wpm / (TODAY_SUMMARY.typing.baselineWpm * 1.16)) * 100))
+	// Persentase bar komparatif terhadap baseline
+	const screenTimeMaxScale = $derived(
+		Math.max(TODAY_SUMMARY.screenTime.hours, TODAY_SUMMARY.screenTime.baselineHours) * 1.15
 	);
-	const typingBaselinePct = $derived(Math.round((1 / 1.16) * 100));
+	const screenTimeBarPct = $derived(
+		Math.min(100, Math.round((TODAY_SUMMARY.screenTime.hours / screenTimeMaxScale) * 100))
+	);
+	const screenTimeBaselinePct = $derived(
+		Math.min(95, Math.round((TODAY_SUMMARY.screenTime.baselineHours / screenTimeMaxScale) * 100))
+	);
 
 	const sleepBarPct = $derived(
 		Math.min(100, Math.round((todaySleep / (TODAY_SUMMARY.sleep.baseline * 1.19)) * 100))
@@ -94,6 +101,9 @@
 <svelte:head>
 	<title>Ringkasan · Mindscape</title>
 </svelte:head>
+
+<!-- Mini popup pemberitahuan penghitung Jam Produktif aktif sejak awal di Dashboard -->
+<ProductiveNoticePopup />
 
 <div class="mx-auto max-w-[1100px] space-y-6">
 	<!-- 1. Editorial Header -->
@@ -211,7 +221,7 @@
 							<h2
 								class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
 							>
-								Ritme ketik melambat dan pindah tab meningkat sejak 20:00 —
+								Screen time meningkat dan pindah tab lebih sering sejak 20:00 —
 								<AccentText tone="amber">ambil jeda 10 menit</AccentText> sebelum lanjut.
 							</h2>
 						{/if}
@@ -240,27 +250,32 @@
 							</button>
 
 							<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-								<!-- Sinyal 1: Kecepatan ketik -->
+								<!-- Sinyal 1: Screen time -->
 								<div class="flex flex-col gap-1.5">
 									<div class="font-metric flex items-center justify-between text-xs">
-										<span class="text-on-deep-2">Kecepatan ketik</span>
+										<span class="text-on-deep-2">Screen time</span>
 										<span class="font-medium text-white">
-											{TODAY_SUMMARY.typing.wpm} vs {TODAY_SUMMARY.typing.baselineWpm} WPM
+											{formatNumber(TODAY_SUMMARY.screenTime.hours, 1)}j vs {formatNumber(TODAY_SUMMARY.screenTime.baselineHours, 1)}j
 										</span>
 									</div>
 									<div class="relative h-2 w-full rounded-full bg-white/15">
 										<div
 											class="h-full rounded-full bg-[#38BDF8] transition-[width] duration-500 ease-out"
-											style="width: {typingBarPct}%;"
+											style="width: {screenTimeBarPct}%;"
 										></div>
 										<span
 											class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-											style="left: {typingBaselinePct}%;"
+											style="left: {screenTimeBaselinePct}%;"
 											aria-hidden="true"
 										></span>
 									</div>
-									<div class="flex justify-end pr-[6%]">
-										<span class="font-metric text-[11px] text-on-deep-2">Baseline</span>
+									<div class="relative h-3.5">
+										<span
+											class="font-metric absolute -translate-x-1/2 text-[11px] leading-none text-on-deep-2"
+											style="left: {screenTimeBaselinePct}%;"
+										>
+											Baseline
+										</span>
 									</div>
 								</div>
 
@@ -392,7 +407,7 @@
 
 					<a
 						href="/app/focus-dna"
-						aria-label="Buka halaman Focus DNA — Jam emas {TODAY_SUMMARY.goldenWindow}, jam lesu {TODAY_SUMMARY.slumpWindow}"
+						aria-label="Buka halaman Focus DNA — Jam produktif hari ini {productiveTime.todayHumanDisplay}, jam lesu {TODAY_SUMMARY.slumpWindow}"
 						class="group flex flex-col gap-1.5 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ocean"
 					>
 						<div
@@ -401,7 +416,7 @@
 							<div
 								class="absolute h-full border-x border-teal bg-teal/25"
 								style="left: {goldenBar.left}%; width: {goldenBar.width}%;"
-								title="Jam emas {TODAY_SUMMARY.goldenWindow}"
+								title="Jam produktif {TODAY_SUMMARY.goldenWindow}"
 							></div>
 							<div
 								class="absolute h-full border-x border-amber bg-amber/25"
@@ -422,8 +437,11 @@
 							href="/app/focus-dna"
 							class="flex flex-col gap-0.5 rounded-xl border border-teal/40 bg-teal-subtle px-3 py-2 transition-colors duration-[var(--dur-state)] hover:border-teal"
 						>
-							<span class="text-xs font-medium text-teal">Jam emas</span>
-							<span class="font-metric text-[13px] font-medium text-teal">{TODAY_SUMMARY.goldenWindow}</span>
+							<span class="inline-flex items-center gap-1.5 text-xs font-medium text-teal">
+								<span class="size-1.5 rounded-full bg-teal" aria-hidden="true"></span>
+								Jam produktif
+							</span>
+							<span class="font-metric text-[13px] font-semibold text-teal">{productiveTime.todayTimerDisplay}</span>
 						</a>
 						<a
 							href="/app/focus-dna"

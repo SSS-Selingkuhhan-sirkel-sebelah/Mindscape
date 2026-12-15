@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { Sun, Moon, Monitor, Wind } from '@lucide/svelte';
+	import { Sun, Moon, Monitor } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
 	import HelpButton from '#lib/components/domain/HelpButton.svelte';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
-	import { calmModal } from '#lib/stores/calm.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
 	import { DESKTOP_NAV, isNavActive } from './nav.js';
 
@@ -102,18 +101,6 @@
 				</button>
 			{/each}
 		</div>
-
-		<!-- Quick Calm: Napas 1 menit dari halaman mana saja -->
-		<button
-			type="button"
-			onclick={() => calmModal.show(1)}
-			aria-label="Napas 1 menit"
-			title="Napas 1 menit"
-			class="press inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-ocean/35 bg-subtle px-3 text-xs font-semibold text-ocean transition-colors duration-[var(--dur-state)] hover:border-ocean hover:bg-surface sm:size-11 sm:px-0 lg:w-full lg:px-4"
-		>
-			<Wind class="size-4 shrink-0" aria-hidden="true" />
-			<span class="hidden truncate lg:inline">Napas 1 menit</span>
-		</button>
 
 		<div class="hidden lg:block">
 			<HelpButton block class="text-xs font-medium" />

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { Phone, Copy, Check, ArrowLeft, Wind, Pause, Play } from '@lucide/svelte';
+	import { Phone, Copy, Check, ArrowLeft, Wind, Pause, Play, ExternalLink } from '@lucide/svelte';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
@@ -122,13 +122,13 @@
 				</p>
 			</header>
 
-			<!-- Primary Calm Helpline Box (119 ext. 8) -->
-			<div class="flex flex-col gap-2.5">
+			<!-- Primary Calm Helpline Box (Healing119 Kemenkes RI: 119 ext. 8) -->
+			<div class="flex flex-col gap-3">
 				<section
-					aria-label="Layanan Kesehatan Jiwa Kemenkes"
+					aria-label="Layanan Kesehatan Jiwa Kemenkes RI"
 					class="relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-teal/40 bg-teal-subtle p-6"
 				>
-					<!-- Subtle Calm Teal Wave Contours (Stitch parity) -->
+					<!-- Subtle Calm Teal Wave Contours -->
 					<svg
 						viewBox="0 0 260 120"
 						class="pointer-events-none absolute right-0 bottom-0 h-28 w-56 opacity-90"
@@ -160,22 +160,36 @@
 						/>
 					</svg>
 
-					<span class="relative z-10 text-sm font-semibold text-teal">
-						{HELP_RESOURCES.hotline.name}
-					</span>
+					<div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
+						<span class="text-sm font-semibold text-teal">
+							{HELP_RESOURCES.hotline.name}
+						</span>
+						<span class="font-metric rounded-full border border-teal/35 bg-surface/80 px-2.5 py-0.5 text-[11px] font-medium text-teal">
+							{HELP_RESOURCES.hotline.hours}
+						</span>
+					</div>
 
 					<div class="font-metric relative z-10 text-[32px] leading-tight font-semibold text-heading sm:text-[38px]">
 						{HELP_RESOURCES.hotline.numberDisplay}
 					</div>
 
 					<p class="relative z-10 text-sm leading-relaxed text-ink-2">
-						Hubungi layanan dukungan awal kesehatan jiwa atau fasilitas kesehatan terdekat.
+						{HELP_RESOURCES.hotline.note}
 					</p>
 
-					<div class="relative z-10 flex flex-wrap items-center gap-3 pt-1">
+					<div class="relative z-10 flex flex-wrap items-center gap-2.5 pt-1">
 						<Button href={HELP_RESOURCES.hotline.telHref} variant="deep" shape="pill" size="lg" icon={Phone}>
-							Hubungi 119 ext. 8
+							Hubungi {HELP_RESOURCES.hotline.numberDisplay}
 						</Button>
+						<a
+							href={HELP_RESOURCES.hotline.webHref}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="press inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-teal/45 bg-surface px-5 text-[15px] font-semibold text-teal shadow-soft transition-colors duration-[var(--dur-state)] hover:border-teal hover:bg-canvas"
+						>
+							<span>Chat {HELP_RESOURCES.hotline.webLabel}</span>
+							<ExternalLink class="size-4 shrink-0" aria-hidden="true" />
+						</a>
 						<Button
 							variant="outline"
 							shape="pill"
@@ -183,14 +197,32 @@
 							icon={copied ? Check : Copy}
 							onclick={copyNumber}
 						>
-							{copied ? 'Nomor tersalin' : 'Salin nomor'}
+							{copied ? 'Tersalin' : 'Salin'}
 						</Button>
 					</div>
 				</section>
 
-				<p class="px-1 text-xs leading-relaxed text-ink-2">
-					Dalam kondisi darurat fisik langsung, hubungi layanan darurat 112 atau IGD terdekat.
-				</p>
+				<!-- Hotline Kesehatan Resmi Indonesia Lainnya -->
+				<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2" aria-label="Hotline kesehatan resmi Indonesia lainnya">
+					{#each HELP_RESOURCES.additionalHotlines as item (item.id)}
+						<a
+							href={item.telHref}
+							class="press group flex flex-col justify-between gap-2 rounded-xl border border-border bg-canvas p-4 transition-colors duration-[var(--dur-state)] hover:border-teal/50 hover:bg-surface"
+						>
+							<div class="flex items-start justify-between gap-2">
+								<span class="text-xs font-semibold text-heading">{item.name}</span>
+								<span class="font-metric shrink-0 text-[11px] text-ink-3">{item.hours}</span>
+							</div>
+							<div class="flex items-center gap-2">
+								<Phone class="size-4 shrink-0 text-teal" aria-hidden="true" />
+								<span class="font-metric text-lg font-semibold text-heading group-hover:text-teal">
+									{item.numberDisplay}
+								</span>
+							</div>
+							<p class="text-xs leading-relaxed text-ink-2">{item.description}</p>
+						</a>
+					{/each}
+				</div>
 			</div>
 
 			<!-- Panduan Napas Opsional yang Sangat Tenang -->

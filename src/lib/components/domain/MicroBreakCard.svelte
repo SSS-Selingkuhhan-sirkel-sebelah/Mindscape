@@ -1,6 +1,19 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { Check, RotateCcw, Wind, Eye, Activity, MessageSquareHeart, Play, Volume2, VolumeX, Maximize2 } from '@lucide/svelte';
+	import {
+		Activity,
+		ArrowRight,
+		Check,
+		Eye,
+		Maximize2,
+		MessageSquareHeart,
+		Play,
+		RotateCcw,
+		Volume2,
+		VolumeX,
+		Wind,
+		X
+	} from '@lucide/svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { MICRO_BREAKS, type MicroBreakItem } from '#lib/mock/should.js';
 	import { ambient } from '#lib/stores/ambient.svelte.js';
@@ -8,7 +21,7 @@
 	import { toast } from '#lib/stores/toast.svelte.js';
 
 	type Props = {
-		/** banner = lebar penuh di posisi utama Dashboard; compact = kartu sisi di Focus Room */
+		/** banner = panggung editorial 2-kolom di Dashboard; compact = kartu ringkas di Focus Room */
 		layout?: 'compact' | 'banner';
 		class?: string;
 	};
@@ -20,43 +33,156 @@
 	const EXHALE_SEC = 6;
 	const CYCLE_SEC = INHALE_SEC + HOLD_SEC + EXHALE_SEC;
 
-	const categoryLabel: Record<MicroBreakItem['id'], string> = {
-		napas: 'Napas',
-		mata: 'Mata',
-		regangan: 'Gerak',
-		refleksi: 'Refleksi'
+	const RING_R = 42;
+	const RING_C = 2 * Math.PI * RING_R;
+
+	type RitualMeta = {
+		index: string;
+		shortTitle: string;
+		subtitle: string;
+		headlineLead: string;
+		headlineAccent: string;
+		durationShort: string;
+		accentTextClass: string;
+		iconActiveClass: string;
+		dotClass: string;
+		ringStroke: string;
+		icon: typeof Wind;
 	};
 
-	const categoryIcon = {
-		napas: Wind,
-		mata: Eye,
-		regangan: Activity,
-		refleksi: MessageSquareHeart
-	} as const;
+	const RITUAL_META: Record<MicroBreakItem['id'], RitualMeta> = {
+		napas: {
+			index: '01',
+			shortTitle: 'Napas tenang',
+			subtitle: 'Pola 4-2-6 · bahu rileks',
+			headlineLead: 'Napas tenang',
+			headlineAccent: '1 menit.',
+			durationShort: '1 mnt',
+			accentTextClass: 'text-teal',
+			iconActiveClass: 'border-teal/35 bg-teal-subtle text-teal',
+			dotClass: 'bg-teal',
+			ringStroke: 'var(--teal)',
+			icon: Wind
+		},
+		mata: {
+			index: '02',
+			shortTitle: 'Istirahat mata',
+			subtitle: 'Pandang jauh 6m · aturan 20-20-20',
+			headlineLead: 'Istirahatkan mata',
+			headlineAccent: 'sejenak.',
+			durationShort: '20 dtk',
+			accentTextClass: 'text-ocean',
+			iconActiveClass: 'border-ocean/35 bg-subtle text-ocean',
+			dotClass: 'bg-ocean',
+			ringStroke: 'var(--ocean)',
+			icon: Eye
+		},
+		regangan: {
+			index: '03',
+			shortTitle: 'Regangan bahu',
+			subtitle: 'Putar bahu & lemaskan leher',
+			headlineLead: 'Lepas tegang',
+			headlineAccent: 'bahu & leher.',
+			durationShort: '45 dtk',
+			accentTextClass: 'text-amber-ink',
+			iconActiveClass: 'border-amber/40 bg-amber-tint text-amber-ink',
+			dotClass: 'bg-amber',
+			ringStroke: 'var(--amber)',
+			icon: Activity
+		},
+		refleksi: {
+			index: '04',
+			shortTitle: 'Refleksi singkat',
+			subtitle: 'Ringankan satu beban pikiran',
+			headlineLead: 'Satu jeda',
+			headlineAccent: 'reflektif.',
+			durationShort: '30 dtk',
+			accentTextClass: 'text-teal',
+			iconActiveClass: 'border-teal/35 bg-teal-subtle text-teal',
+			dotClass: 'bg-teal',
+			ringStroke: 'var(--teal)',
+			icon: MessageSquareHeart
+		}
+	};
 
 	let idx = $state(0);
 	let mode = $state<'prompt' | 'active' | 'done'>('prompt');
 	let leftSec = $state(0);
 	let elapsedSec = $state(0);
+	let completedIds = $state<MicroBreakItem['id'][]>([]);
 	let timer: ReturnType<typeof setInterval> | null = null;
 
 	const current = $derived<MicroBreakItem>(MICRO_BREAKS[idx % MICRO_BREAKS.length]);
-	const CurrentIcon = $derived(categoryIcon[current.id]);
+	const meta = $derived(RITUAL_META[current.id]);
+	const isBanner = $derived(layout === 'banner');
+	const isCurrentDone = $derived(completedIds.includes(current.id));
 
-	const breathPhase = $derived.by(() => {
-		const pos = elapsedSec % CYCLE_SEC;
-		if (pos < INHALE_SEC) {
-			return { label: 'Tarik napas', left: INHALE_SEC - pos, tone: 'text-teal' };
-		}
-		if (pos < INHALE_SEC + HOLD_SEC) {
-			return { label: 'Tahan lembut', left: INHALE_SEC + HOLD_SEC - pos, tone: 'text-ocean' };
-		}
-		return { label: 'Hembuskan pelan', left: CYCLE_SEC - pos, tone: 'text-ink-2' };
-	});
-
-	const progressPct = $derived(
-		current.durationSec > 0 ? Math.min(100, Math.round((elapsedSec / current.durationSec) * 100)) : 0
+	const progressRatio = $derived(
+		current.durationSec > 0 ? Math.min(1, Math.max(0, elapsedSec / current.durationSec)) : 0
 	);
+	const ringDashOffset = $derived(RING_C * (1 - progressRatio));
+
+	// Panduan langsung yang disesuaikan dengan masing-masing jenis ritual (bukan semuanya napas 4-2-6).
+	const liveCue = $derived.by(() => {
+		if (current.id === 'napas') {
+			const pos = elapsedSec % CYCLE_SEC;
+			if (pos < INHALE_SEC) {
+				return {
+					label: 'Tarik napas pelan',
+					sub: `${INHALE_SEC - pos} dtk · lewat hidung`,
+					detail: '4 dtk tarik · 2 dtk tahan · 6 dtk hembuskan'
+				};
+			}
+			if (pos < INHALE_SEC + HOLD_SEC) {
+				return {
+					label: 'Tahan lembut',
+					sub: `${INHALE_SEC + HOLD_SEC - pos} dtk · bahu rileks`,
+					detail: '4 dtk tarik · 2 dtk tahan · 6 dtk hembuskan'
+				};
+			}
+			return {
+				label: 'Hembuskan perlahan',
+				sub: `${CYCLE_SEC - pos} dtk · lepaskan penat`,
+				detail: '4 dtk tarik · 2 dtk tahan · 6 dtk hembuskan'
+			};
+		}
+
+		if (current.id === 'mata') {
+			return {
+				label: 'Tatap titik jauh di luar layar',
+				sub: 'Sekitar 6 meter · berkedip perlahan',
+				detail: 'Aturan 20-20-20 untuk meredakan lelah visual'
+			};
+		}
+
+		if (current.id === 'regangan') {
+			if (elapsedSec < 15) {
+				return {
+					label: 'Putar bahu ke belakang',
+					sub: '5 putaran pelan · jangan terburu-buru',
+					detail: 'Tahap 1 dari 3 · lepas ketegangan pundak'
+				};
+			}
+			if (elapsedSec < 30) {
+				return {
+					label: 'Miringkan kepala ke kanan',
+					sub: 'Rasakan tarikan lembut sisi kiri leher',
+					detail: 'Tahap 2 dari 3 · jaga napas tetap teratur'
+				};
+			}
+			return {
+				label: 'Miringkan kepala ke kiri',
+				sub: 'Lemaskan rahang dan pundakmu',
+				detail: 'Tahap 3 dari 3 · hampir selesai'
+			};
+		}
+
+		return {
+			label: 'Beri ruang untuk pikiranmu',
+			sub: 'Pilih satu hal yang wajar ditunda ke besok',
+			detail: 'Tidak semua daftar tugas harus selesai malam ini'
+		};
+	});
 
 	function formatTimer(sec: number): string {
 		const m = Math.floor(sec / 60);
@@ -71,6 +197,12 @@
 		}
 	}
 
+	function markCompleted(id: MicroBreakItem['id']) {
+		if (!completedIds.includes(id)) {
+			completedIds = [...completedIds, id];
+		}
+	}
+
 	function startBreak() {
 		stop();
 		leftSec = current.durationSec;
@@ -82,6 +214,7 @@
 				leftSec = 0;
 				elapsedSec = current.durationSec;
 				mode = 'done';
+				markCompleted(current.id);
 				toast.push(`Jeda "${current.title}" selesai.`, 'teal');
 			} else {
 				leftSec -= 1;
@@ -100,13 +233,21 @@
 		}
 	}
 
-	function skipBreak() {
+	function nextBreak() {
 		selectBreak((idx + 1) % MICRO_BREAKS.length, false);
+	}
+
+	function cancelBreak() {
+		stop();
+		mode = 'prompt';
 	}
 
 	function completeNow() {
 		stop();
+		elapsedSec = current.durationSec;
+		leftSec = 0;
 		mode = 'done';
+		markCompleted(current.id);
 		toast.push(`Jeda "${current.title}" tercatat.`, 'teal');
 	}
 
@@ -115,89 +256,98 @@
 
 <section
 	aria-label="Langkah ringan hari ini"
-	class="rounded-2xl border border-border border-l-4 border-l-teal bg-surface p-5 shadow-soft sm:p-6 print:hidden {layout ===
-	'banner'
-		? 'flex flex-col gap-4'
-		: 'flex flex-col justify-between gap-4'} {className}"
+	class="ritual-shell relative overflow-hidden rounded-[22px] border border-border bg-surface shadow-soft print:hidden {isBanner
+		? 'grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr]'
+		: 'flex flex-col'} {className}"
 >
-	<!-- Header + 4 tombol cepat pilih jenis jeda -->
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<div class="flex items-center gap-2">
-			<span class="inline-flex size-7 items-center justify-center rounded-full bg-teal-subtle text-teal">
-				<CurrentIcon class="size-4" aria-hidden="true" />
-			</span>
-			<h3 class="text-xs font-semibold tracking-wide text-teal uppercase">Langkah ringan hari ini</h3>
-			<span
-				class="font-metric inline-flex items-center rounded-full border border-border bg-canvas px-2.5 py-0.5 text-[11px] leading-none text-ink-2"
-			>
-				{current.durationLabel}
-			</span>
-		</div>
-
-		<div role="group" aria-label="Pilih jenis latihan ringan" class="flex flex-wrap items-center gap-1.5">
-			{#each MICRO_BREAKS as item, i (item.id)}
-				{@const activeItem = i === idx % MICRO_BREAKS.length}
-				{@const Icon = categoryIcon[item.id]}
-				<button
-					type="button"
-					onclick={() => selectBreak(i, mode === 'active')}
-					aria-pressed={activeItem}
-					class="press inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-[var(--dur-state)] {activeItem
-						? 'border-teal bg-teal-subtle text-teal'
-						: 'border-border bg-canvas text-ink-2 hover:border-border-strong hover:text-heading'}"
-				>
-					<Icon class="size-3.5" aria-hidden="true" />
-					<span>{categoryLabel[item.id]}</span>
-				</button>
-			{/each}
-		</div>
-	</div>
-
-	{#if mode === 'active'}
-		<!-- Mode aktif: panduan napas animasi 4-2-6 yang lega -->
-		<div
-			class="flex flex-col gap-4 rounded-xl border border-teal/30 bg-teal-subtle/60 p-4 {layout === 'banner'
-				? 'sm:flex-row sm:items-center sm:justify-between sm:p-5'
-				: ''}"
+	<!-- Panggung utama ritual (kiri di banner, atas di compact) -->
+	<div class="relative flex flex-col justify-between gap-5 overflow-hidden p-5 sm:p-7">
+		<!-- Motif riak air tipis khas Mindscape di sudut kanan atas -->
+		<svg
+			viewBox="0 0 260 200"
+			aria-hidden="true"
+			class="pointer-events-none absolute -top-6 -right-8 h-48 w-64 text-teal/15"
 		>
-			<div class="flex items-center gap-4">
-				<div class="relative flex size-20 shrink-0 items-center justify-center" aria-hidden="true">
-					<span class="breath-halo absolute inset-0 rounded-full bg-teal/20"></span>
+			<circle cx="210" cy="40" r="46" fill="none" stroke="currentColor" stroke-width="1" />
+			<circle cx="210" cy="40" r="82" fill="none" stroke="currentColor" stroke-width="1" opacity="0.7" />
+			<circle cx="210" cy="40" r="120" fill="none" stroke="currentColor" stroke-width="1" opacity="0.45" />
+		</svg>
+		<div
+			aria-hidden="true"
+			class="pointer-events-none absolute -top-16 -right-12 size-44 rounded-full blur-3xl"
+			style="background: radial-gradient(circle, var(--ambient-teal) 0%, transparent 72%);"
+		></div>
+
+		<!-- Baris metadata editorial (tanpa uppercase kaku) -->
+		<div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
+			<div class="flex items-center gap-2.5">
+				<span class="size-2 rounded-full {meta.dotClass}" aria-hidden="true"></span>
+				<span class="text-[13px] font-medium text-ink-2">Langkah ringan hari ini</span>
+				<span aria-hidden="true" class="text-border-strong">·</span>
+				<span class="font-metric text-xs text-ink-3">{meta.index} / 0{MICRO_BREAKS.length}</span>
+			</div>
+
+			{#if completedIds.length > 0}
+				<span
+					class="font-metric inline-flex items-center gap-1.5 rounded-full border border-teal/35 bg-teal-subtle px-2.5 py-1 text-[11px] leading-none text-teal"
+				>
+					<Check class="size-3" aria-hidden="true" />
+					{completedIds.length}/{MICRO_BREAKS.length} selesai
+				</span>
+			{:else}
+				<span class="font-metric text-xs text-ink-3">{current.durationLabel}</span>
+			{/if}
+		</div>
+
+		<!-- Konten utama panggung -->
+		{#if mode === 'active'}
+			<div class="anim-fade-up relative z-10 flex flex-col gap-5 py-1 sm:flex-row sm:items-center sm:gap-6">
+				<!-- Cincin progres SVG + halo napas organik -->
+				<div class="relative flex size-24 shrink-0 items-center justify-center">
+					{#if current.id === 'napas'}
+						<span class="breath-halo absolute inset-0 rounded-full bg-teal/20" aria-hidden="true"></span>
+					{/if}
+					<svg viewBox="0 0 96 96" class="size-24 -rotate-90" aria-hidden="true">
+						<circle cx="48" cy="48" r={RING_R} fill="none" stroke="var(--border)" stroke-width="4" />
+						<circle
+							cx="48"
+							cy="48"
+							r={RING_R}
+							fill="none"
+							stroke={meta.ringStroke}
+							stroke-width="4.5"
+							stroke-linecap="round"
+							stroke-dasharray={RING_C}
+							stroke-dashoffset={ringDashOffset}
+							class="transition-[stroke-dashoffset] duration-700 ease-out"
+						/>
+					</svg>
 					<span
-						class="breath-orb flex size-16 items-center justify-center rounded-full border border-teal/50 bg-surface shadow-soft"
+						class="font-metric absolute text-[17px] font-semibold text-heading"
+						aria-label="Sisa waktu {formatTimer(leftSec)}"
 					>
-						<span class="font-metric text-sm font-semibold text-heading">{formatTimer(leftSec)}</span>
+						{formatTimer(leftSec)}
 					</span>
 				</div>
 
-				<div class="min-w-0 flex-1 space-y-1">
-					<div class="flex items-baseline gap-3">
-						<p class="font-display text-lg font-medium text-heading" aria-live="polite">
-							{breathPhase.label}
-						</p>
-						<span class="font-metric text-xs font-medium {breathPhase.tone}">{breathPhase.left} dtk</span>
-					</div>
-					<p class="text-xs text-ink-2">{current.instruction}</p>
-					<p class="font-metric text-[11px] text-ink-3">
-						{INHALE_SEC} dtk tarik · {HOLD_SEC} dtk tahan · {EXHALE_SEC} dtk hembuskan
+				<div class="min-w-0 flex-1 space-y-1.5">
+					<p class="font-display text-[22px] leading-[28px] font-medium text-heading" aria-live="polite">
+						{liveCue.label}
 					</p>
-					<div class="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-border/70">
-						<div
-							class="h-full rounded-full bg-teal transition-[width] duration-700 ease-out"
-							style="width: {progressPct}%;"
-						></div>
-					</div>
+					<p class="text-sm text-ink-2">{liveCue.sub}</p>
+					<p class="font-metric pt-0.5 text-[11px] text-ink-3">{liveCue.detail}</p>
 				</div>
 			</div>
 
-			<div class="flex flex-wrap shrink-0 items-center gap-2">
+			<div class="relative z-10 flex flex-wrap items-center gap-2 pt-1">
+				<Button variant="deep" shape="pill" icon={Check} onclick={completeNow} class="px-5">Selesai</Button>
 				<button
 					type="button"
 					onclick={() => ambient.toggle('ocean')}
 					aria-pressed={ambient.playing}
-					class="press inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors {ambient.playing
-						? 'border-teal/50 bg-surface text-teal'
-						: 'border-border-strong bg-surface text-ink-2 hover:text-heading'}"
+					class="press inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors duration-[var(--dur-state)] {ambient.playing
+						? 'border-teal/50 bg-teal-subtle text-teal'
+						: 'border-border bg-canvas text-ink-2 hover:border-border-strong hover:text-heading'}"
 				>
 					{#if ambient.playing}
 						<Volume2 class="size-3.5" aria-hidden="true" />
@@ -207,96 +357,185 @@
 						<span>Suara ombak</span>
 					{/if}
 				</button>
-				<Button variant="deep" shape="pill" icon={Check} onclick={completeNow}>Selesai</Button>
-				<Button variant="outline" shape="pill" onclick={skipBreak}>Ganti jeda</Button>
+				<button
+					type="button"
+					onclick={cancelBreak}
+					class="press inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-medium text-ink-3 transition-colors hover:bg-canvas hover:text-heading"
+				>
+					<X class="size-3.5" aria-hidden="true" />
+					<span>Batal</span>
+				</button>
 			</div>
-		</div>
-	{:else if mode === 'done'}
-		<div
-			class="flex flex-col gap-3 rounded-xl border border-teal/35 bg-teal-subtle px-4 py-3.5 {layout === 'banner'
-				? 'sm:flex-row sm:items-center sm:justify-between'
-				: ''}"
-		>
-			<div>
-				<p class="text-sm font-semibold text-teal">Bagus, semoga kepalamu terasa sedikit lebih lega.</p>
-				<p class="mt-0.5 text-xs text-ink-2">{current.why}</p>
-			</div>
-			<div class="flex shrink-0 items-center gap-2.5">
-				<Button variant="deep" shape="pill" icon={RotateCcw} onclick={startBreak}>Ulangi</Button>
-				<Button variant="outline" shape="pill" onclick={skipBreak}>Jeda lain</Button>
-			</div>
-		</div>
-	{:else}
-		<div
-			class="flex flex-col gap-4 {layout === 'banner'
-				? 'md:flex-row md:items-center md:justify-between md:gap-6'
-				: ''}"
-		>
-			<div class="max-w-2xl space-y-1">
-				<p class="font-display text-[20px] leading-[26px] font-medium text-heading text-pretty">
-					{current.title}
+		{:else if mode === 'done'}
+			<div class="anim-fade-up relative z-10 space-y-2 py-1">
+				<p class="font-display text-[24px] leading-[30px] font-medium text-heading text-balance sm:text-[26px]">
+					Semoga kepalamu terasa sedikit <em class="font-normal text-teal italic">lebih lega.</em>
 				</p>
-				<p class="text-sm leading-relaxed text-ink-2">
-					{current.instruction}
-				</p>
+				<p class="max-w-[46ch] text-sm leading-relaxed text-ink-2">{current.why}</p>
 			</div>
 
-			<div class="flex shrink-0 flex-wrap items-center gap-2">
-				<Button variant="deep" shape="pill" icon={Play} class="px-6" onclick={startBreak}>
-					Mulai {current.durationLabel}
+			<div class="relative z-10 flex flex-wrap items-center gap-2.5 pt-1">
+				<Button variant="deep" shape="pill" icon={ArrowRight} onclick={nextBreak} class="px-5">
+					Lanjut ritual berikutnya
 				</Button>
+				<Button variant="outline" shape="pill" icon={RotateCcw} onclick={startBreak}>Ulangi</Button>
+			</div>
+		{:else}
+			<div class="relative z-10 space-y-2.5">
+				<h3 class="font-display text-[24px] leading-[1.18] font-medium tracking-[-0.015em] text-heading sm:text-[28px]">
+					{meta.headlineLead} <em class="font-normal italic {meta.accentTextClass}">{meta.headlineAccent}</em>
+				</h3>
+				<p class="max-w-[48ch] text-[15px] leading-[24px] text-pretty text-ink-2">
+					{current.instruction}
+				</p>
+				<p class="text-xs leading-relaxed text-ink-3">{current.why}</p>
+			</div>
+
+			<div class="relative z-10 flex flex-wrap items-center gap-2.5 pt-1">
+				<Button variant="deep" shape="pill" icon={Play} onclick={startBreak} class="px-5">
+					<span>Mulai</span>
+					<span class="font-metric opacity-80">· {current.durationLabel}</span>
+				</Button>
+
+				<button
+					type="button"
+					onclick={() => ambient.toggle('ocean')}
+					aria-pressed={ambient.playing}
+					class="press inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors duration-[var(--dur-state)] {ambient.playing
+						? 'border-teal/50 bg-teal-subtle text-teal'
+						: 'border-border bg-canvas text-ink-2 hover:border-border-strong hover:text-heading'}"
+				>
+					{#if ambient.playing}
+						<Volume2 class="size-3.5" aria-hidden="true" />
+						<span>Ombak aktif</span>
+					{:else}
+						<VolumeX class="size-3.5" aria-hidden="true" />
+						<span>Suara ombak</span>
+					{/if}
+				</button>
+
 				{#if current.id === 'napas'}
 					<button
 						type="button"
 						onclick={() => calmModal.show(1)}
-						aria-label="Buka panduan napas layar penuh"
-						title="Mode fokus napas penuh"
-						class="press inline-flex size-11 items-center justify-center rounded-full border border-border-strong bg-surface text-ink-2 transition-colors hover:bg-subtle hover:text-heading"
+						class="press inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas hover:text-heading"
 					>
-						<Maximize2 class="size-4" aria-hidden="true" />
+						<Maximize2 class="size-3.5" aria-hidden="true" />
+						<span>Layar penuh</span>
 					</button>
 				{/if}
-				<Button variant="outline" shape="pill" onclick={skipBreak}>Ganti</Button>
+
+				{#if isCurrentDone}
+					<span class="font-metric ml-auto inline-flex items-center gap-1 text-xs text-teal">
+						<Check class="size-3.5" aria-hidden="true" />
+						Sudah dicoba
+					</span>
+				{/if}
 			</div>
+		{/if}
+	</div>
+
+	<!-- Indeks 4 Ritual (panel kanan di banner, baris selector ringkas di compact) -->
+	{#if isBanner}
+		<div
+			role="tablist"
+			aria-label="Pilih ritual latihan ringan"
+			class="flex flex-col justify-center gap-1.5 border-t border-border bg-canvas/60 p-3 sm:p-4 lg:border-t-0 lg:border-l"
+		>
+			<div class="grid grid-cols-2 gap-1.5 lg:grid-cols-1 lg:gap-1">
+				{#each MICRO_BREAKS as item, i (item.id)}
+					{@const itemMeta = RITUAL_META[item.id]}
+					{@const Icon = itemMeta.icon}
+					{@const active = i === idx % MICRO_BREAKS.length}
+					{@const done = completedIds.includes(item.id)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={active}
+						onclick={() => selectBreak(i, mode === 'active')}
+						class="group press flex min-h-11 items-center gap-3 rounded-[14px] border px-3 py-2.5 text-left transition-all duration-150 {active
+							? 'border-border-strong bg-surface shadow-soft'
+							: 'border-transparent bg-transparent hover:border-border/80 hover:bg-surface/65'}"
+					>
+						<span
+							class="inline-flex size-8 shrink-0 items-center justify-center rounded-full border transition-colors {active
+								? itemMeta.iconActiveClass
+								: 'border-border bg-surface text-ink-3 group-hover:text-heading'}"
+						>
+							{#if done}
+								<Check class="size-3.5 text-teal" aria-hidden="true" />
+							{:else}
+								<Icon class="size-3.5" aria-hidden="true" />
+							{/if}
+						</span>
+
+						<div class="min-w-0 flex-1">
+							<div class="flex items-baseline justify-between gap-2">
+								<span class="truncate text-[13px] font-semibold {active ? 'text-heading' : 'text-ink-2 group-hover:text-heading'}">
+									{itemMeta.shortTitle}
+								</span>
+								<span class="font-metric shrink-0 text-[11px] {active ? itemMeta.accentTextClass : 'text-ink-3'}">
+									{itemMeta.durationShort}
+								</span>
+							</div>
+							<p class="hidden truncate text-[11px] text-ink-3 lg:block">{itemMeta.subtitle}</p>
+						</div>
+					</button>
+				{/each}
+			</div>
+		</div>
+	{:else}
+		<!-- Mode compact (Focus Room): 4 selector ramping di bagian bawah -->
+		<div
+			role="tablist"
+			aria-label="Pilih ritual latihan ringan"
+			class="grid grid-cols-2 gap-1.5 border-t border-border bg-canvas/60 p-2.5 sm:grid-cols-4"
+		>
+			{#each MICRO_BREAKS as item, i (item.id)}
+				{@const itemMeta = RITUAL_META[item.id]}
+				{@const Icon = itemMeta.icon}
+				{@const active = i === idx % MICRO_BREAKS.length}
+				{@const done = completedIds.includes(item.id)}
+				<button
+					type="button"
+					role="tab"
+					aria-selected={active}
+					onclick={() => selectBreak(i, mode === 'active')}
+					class="press inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all duration-150 {active
+						? 'border-border-strong bg-surface text-heading shadow-soft'
+						: 'border-transparent text-ink-2 hover:bg-surface/65 hover:text-heading'}"
+				>
+					{#if done}
+						<Check class="size-3.5 shrink-0 text-teal" aria-hidden="true" />
+					{:else}
+						<Icon class="size-3.5 shrink-0 {active ? 'text-teal' : 'text-ink-3'}" aria-hidden="true" />
+					{/if}
+					<span class="truncate">{itemMeta.shortTitle.split(' ')[0]}</span>
+				</button>
+			{/each}
 		</div>
 	{/if}
 </section>
 
 <style>
 	/* Siklus napas 12 detik: 0-33.3% tarik (4s), 33.3-50% tahan (2s), 50-100% hembuskan (6s). */
-	@keyframes breath-cycle {
-		0%,
-		100% {
-			transform: scale(0.72);
-		}
-		33.33% {
-			transform: scale(1);
-		}
-		50% {
-			transform: scale(1);
-		}
-	}
-
 	@keyframes breath-halo {
 		0%,
 		100% {
-			transform: scale(0.75);
-			opacity: 0.2;
+			transform: scale(0.84);
+			opacity: 0.16;
 		}
 		33.33% {
-			transform: scale(1.16);
-			opacity: 0.55;
+			transform: scale(1.12);
+			opacity: 0.42;
 		}
 		50% {
-			transform: scale(1.16);
-			opacity: 0.45;
+			transform: scale(1.12);
+			opacity: 0.34;
 		}
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		.breath-orb {
-			animation: breath-cycle 12s ease-in-out infinite;
-		}
 		.breath-halo {
 			animation: breath-halo 12s ease-in-out infinite;
 		}

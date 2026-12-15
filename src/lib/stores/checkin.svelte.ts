@@ -9,6 +9,8 @@ class CheckinStore {
 		energy: DEMO_30_DAYS[DEMO_30_DAYS.length - 1].energy,
 		subjectiveStress: DEMO_30_DAYS[DEMO_30_DAYS.length - 1].subjectiveStress,
 		sleepHours: DEMO_30_DAYS[DEMO_30_DAYS.length - 1].sleepHours,
+		bedTime: '00:30',
+		wakeTime: '06:00',
 		tags: [...DEMO_30_DAYS[DEMO_30_DAYS.length - 1].tags],
 		updatedAt: '08:15'
 	});
@@ -54,6 +56,8 @@ class CheckinStore {
 			energy: 3,
 			subjectiveStress: 2,
 			sleepHours: 7.0,
+			bedTime: '23:00',
+			wakeTime: '06:00',
 			tags: [],
 			updatedAt: ''
 		};

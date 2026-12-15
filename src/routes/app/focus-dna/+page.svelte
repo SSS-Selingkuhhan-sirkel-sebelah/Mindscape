@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Sprout, Check, ArrowRight, CalendarCheck2 } from '@lucide/svelte';
+	import { Sprout, Check, ArrowRight, CalendarCheck2, Laptop } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import Card from '#lib/components/ui/Card.svelte';
 	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
@@ -18,6 +18,11 @@
 		type ScheduleSlot
 	} from '#lib/mock/features.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
+	import {
+		productiveTime,
+		formatDateShortId,
+		formatProductiveHuman
+	} from '#lib/stores/productiveTime.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { reveal, revealGroup } from '#lib/utils/reveal.js';
 
@@ -26,6 +31,12 @@
 	const schedule = $derived(isUnder5Days ? DEFAULT_SCHEDULE_UNDER_5_DAYS : FOCUS_DNA_SCHEDULE);
 
 	let acceptedTimes = $state<string[]>([]);
+	let rhythmMode = $state<'live' | 'baseline'>('live');
+	const currentHour = new Date().getHours();
+
+	const displayedHours = $derived(
+		rhythmMode === 'live' ? productiveTime.todayHourlyBlocks : FOCUS_DNA_HOURS
+	);
 
 	const allAccepted = $derived(
 		schedule.length > 0 && schedule.every((slot) => acceptedTimes.includes(slot.time))
@@ -58,7 +69,7 @@
 	}
 
 	function badgeLabel(type: ScheduleSlot['type']): string {
-		if (type === 'berat') return 'Jam Emas · Tugas Berat';
+		if (type === 'berat') return 'Jam Produktif · Tugas Berat';
 		if (type === 'jeda') return 'Jeda & Pemulihan';
 		return 'Normal · Tugas Ringan';
 	}
@@ -117,7 +128,7 @@
 			</h2>
 			<p class="max-w-2xl text-sm leading-relaxed text-ink-2">
 				Focus DNA membutuhkan minimal <strong class="font-metric text-heading">5 hari aktif</strong> untuk menemukan jam
-				emas dan jam lesu personalmu. Sementara itu, kamu bisa memakai panduan jadwal awal di bawah ini.
+				produktif dan jam lesu personalmu. Sementara itu, kamu bisa memakai panduan jadwal awal di bawah ini.
 			</p>
 			<div class="h-2 w-full max-w-md overflow-hidden rounded-full bg-border">
 				<div class="h-full rounded-full bg-ocean transition-all duration-500" style="width: 60%"></div>
@@ -138,52 +149,135 @@
 			<WaveArt variant="strip" marker={{ x: 960, y: 48 }} class="opacity-85" />
 
 			<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
-				<span class="font-metric text-[12px] leading-none tracking-wider text-on-deep-2 uppercase">
-					JAM EMAS FOKUS
+				<span class="font-metric inline-flex items-center gap-2 text-[12px] leading-none tracking-wider text-on-deep-2 uppercase">
+					<span class="relative flex size-2" aria-hidden="true">
+						<span class="absolute inline-flex size-full animate-ping rounded-full bg-[#5EEAD4] opacity-75 motion-reduce:animate-none"></span>
+						<span class="relative inline-flex size-2 rounded-full bg-[#5EEAD4]"></span>
+					</span>
+					WAKTU FOKUS HARI INI
 				</span>
 				<span class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]">
-					{TODAY_SUMMARY.goldenWindow}
+					{productiveTime.todayTimerDisplay}
 				</span>
 				<span class="text-xs font-medium text-[#5EEAD4]">
-					Skor fokus rata-rata 88 · Cocok untuk tugas berat
+					Aktif nyata {productiveTime.todayActiveHumanDisplay} ({productiveTime.todayFocusRatioPct}%) · Sesi ke-{productiveTime.todaySessions}
 				</span>
 			</div>
 
 			<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
 				<span class="font-metric text-[12px] leading-none tracking-wider text-on-deep-2 uppercase">
-					DURASI SESI OPTIMAL
+					RATA-RATA SKOR FOKUS
 				</span>
 				<span class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]">
-					{TODAY_SUMMARY.optimalDurationMin} menit
+					{productiveTime.todayAverageScore > 0 ? `${productiveTime.todayAverageScore}/100` : '—'}
 				</span>
 				<span class="text-xs font-medium text-on-deep-2">
-					Jeda ideal 5–10 menit sebelum laju pindah tab naik
+					{productiveTime.todayCompletedSessions} sesi Focus Room tuntas · {productiveTime.todayActiveHourCount} jam aktif hari ini
 				</span>
 			</div>
 
 			<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
 				<span class="font-metric text-[12px] leading-none tracking-wider text-on-deep-2 uppercase">
-					JAM RAWAN LESU
+					LAJU PINDAH TAB
 				</span>
 				<span class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]">
-					{TODAY_SUMMARY.slumpWindow}
+					{productiveTime.todayTabSwitches}x hari ini
 				</span>
 				<span class="text-xs font-medium text-[#FDE68A]">
-					Pindah tab naik +140% · Alihkan ke tugas ringan
+					{#if productiveTime.todayTabSwitches <= 3}
+						Fokus terjaga · Jam rawan lesu {TODAY_SUMMARY.slumpWindow}
+					{:else}
+						Distraksi meningkat · Alihkan ke tugas ringan atau jeda 5 mnt
+					{/if}
 				</span>
 			</div>
 			</DeepPanel>
 		</div>
 
+		<!-- Rekap Jam Produktif Harian (berlanjut jika dibuka lagi di hari yang sama, pisah otomatis saat ganti hari) -->
+		<div use:reveal={{ delay: 0.03 }}>
+			<Card padding="md" class="flex flex-col gap-3 rounded-2xl">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Laptop class="size-4 text-teal" aria-hidden="true" />
+						<h2 class="text-sm font-semibold text-heading">Catatan Jam Produktif Harian</h2>
+					</div>
+					<span class="text-xs text-ink-3">
+						Aktif sejak masuk hingga tab ditutup · Otomatis terpisah per tanggal
+					</span>
+				</div>
+
+				<div class="flex flex-wrap gap-2">
+					{#each productiveTime.historyDays.slice(0, 7) as day (day.date)}
+						{@const isToday = day.date === productiveTime.activeDate}
+						<div
+							class="flex items-center gap-2.5 rounded-xl border px-3 py-2 text-xs {isToday
+								? 'border-teal/40 bg-teal-subtle'
+								: 'border-border bg-canvas'}"
+						>
+							<span class="font-metric font-semibold {isToday ? 'text-teal' : 'text-heading'}">
+								{isToday ? 'Hari ini' : formatDateShortId(day.date)}
+							</span>
+							<span class="text-border-strong" aria-hidden="true">·</span>
+							<span class="font-metric font-semibold text-heading">
+								{isToday ? productiveTime.todayTimerDisplay : formatProductiveHuman(day.totalSeconds)}
+							</span>
+							<span class="font-metric text-[11px] text-ink-3">({day.sessions} sesi)</span>
+						</div>
+					{/each}
+				</div>
+			</Card>
+		</div>
+
 		<!-- 3. Peta Ritme Interaktif -->
-		<div use:reveal={{ delay: 0.05 }}>
-			<RhythmBar24h hours={FOCUS_DNA_HOURS} />
+		<div use:reveal={{ delay: 0.05 }} class="space-y-3">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<span class="text-xs font-medium text-ink-2">
+					{rhythmMode === 'live'
+						? 'Menampilkan skor fokus real-time hari ini berdasarkan durasi aktif, pindah tab, dan sesi Focus Room.'
+						: 'Menampilkan pola baseline 7 hari sebagai pembanding ritme harianmu.'}
+				</span>
+				<div
+					role="tablist"
+					aria-label="Sumber data peta ritme fokus"
+					class="inline-flex rounded-full border border-border bg-surface p-0.5 text-xs shadow-soft"
+				>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={rhythmMode === 'live'}
+						onclick={() => (rhythmMode = 'live')}
+						class="rounded-full px-3 py-1 font-semibold transition-colors duration-[var(--dur-state)] {rhythmMode === 'live'
+							? 'bg-ocean text-on-ocean-action'
+							: 'text-ink-2 hover:text-heading'}"
+					>
+						Hari ini (Live)
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={rhythmMode === 'baseline'}
+						onclick={() => (rhythmMode = 'baseline')}
+						class="rounded-full px-3 py-1 font-semibold transition-colors duration-[var(--dur-state)] {rhythmMode === 'baseline'
+							? 'bg-ocean text-on-ocean-action'
+							: 'text-ink-2 hover:text-heading'}"
+					>
+						Pola Baseline
+					</button>
+				</div>
+			</div>
+
+			<RhythmBar24h
+				hours={displayedHours}
+				defaultHour={rhythmMode === 'live' ? currentHour : 10}
+				sourceBadge={rhythmMode === 'live' ? 'Live · 45% aktif · 35% stabil · 20% sesi' : 'Baseline 7 hari · K-Means k=3'}
+			/>
 		</div>
 
 		<!-- 4. Pita Intensitas Jam Aktif -->
 		<div use:reveal={{ delay: 0.08 }}>
 			<Card padding="lg" class="rounded-2xl">
-				<HourHeatStrip hours={FOCUS_DNA_HOURS} />
+				<HourHeatStrip hours={displayedHours} />
 			</Card>
 		</div>
 	{/if}
@@ -199,7 +293,7 @@
 				<p class="text-xs text-ink-2">
 					{isUnder5Days
 						? 'Panduan ritme umum sambil menunggu 5 hari data Focus DNA pribadimu.'
-						: 'Disusun otomatis menyesuaikan Jam Emas dan Jam Rawan Lesumu.'}
+						: 'Disusun otomatis menyesuaikan Jam Produktif dan Jam Rawan Lesumu.'}
 				</p>
 			</div>
 

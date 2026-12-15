@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Pause, Play, RotateCcw, SlidersHorizontal, Minus, Plus, Check, Wind } from '@lucide/svelte';
+	import { Pause, Play, RotateCcw, SlidersHorizontal, Minus, Plus, Check } from '@lucide/svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -7,7 +7,6 @@
 	import Eyebrow from '#lib/components/ui/Eyebrow.svelte';
 	import RingTimer from '#lib/components/domain/RingTimer.svelte';
 	import WaveArt from '#lib/components/domain/WaveArt.svelte';
-	import { calmModal } from '#lib/stores/calm.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 
@@ -23,7 +22,7 @@
 
 	let {
 		defaultMinutes = 45,
-		sessionLabel = 'SESI FOKUS · TUGAS BERAT (JAM EMAS)',
+		sessionLabel = 'SESI FOKUS · TUGAS BERAT (JAM PRODUKTIF)',
 		onComplete,
 		onStatusChange,
 		class: className = ''
@@ -403,16 +402,7 @@
 				<Play class="size-4" aria-hidden="true" />
 				<span>{status === 'done' ? 'Mulai sesi baru' : 'Mulai sesi'}</span>
 			</button>
-			{#if status === 'done'}
-				<button
-					type="button"
-					onclick={() => calmModal.show(1)}
-					class="timer-secondary-btn press inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors duration-[var(--dur-state)]"
-				>
-					<Wind class="size-4 text-[#5EEAD4]" aria-hidden="true" />
-					<span>Napas 1 menit</span>
-				</button>
-			{:else}
+			{#if status !== 'done'}
 				<button
 					type="button"
 					onclick={() => finish(false)}
@@ -462,20 +452,20 @@
 	}
 
 	@media (prefers-color-scheme: dark) {
-		:global(:root:not([data-theme='light'])) .timer-primary-btn {
+		:global([data-theme='system']) .timer-primary-btn {
 			background: #38bdf8;
 			color: #0b1220;
 			box-shadow: 0 8px 20px -6px rgba(56, 189, 248, 0.35);
 		}
-		:global(:root:not([data-theme='light'])) .timer-primary-btn:hover {
+		:global([data-theme='system']) .timer-primary-btn:hover {
 			background: #7dd3fc;
 		}
-		:global(:root:not([data-theme='light'])) .timer-secondary-btn {
+		:global([data-theme='system']) .timer-secondary-btn {
 			background: rgba(11, 18, 32, 0.7);
 			border-color: var(--border);
 			color: var(--ink);
 		}
-		:global(:root:not([data-theme='light'])) .timer-secondary-btn:hover {
+		:global([data-theme='system']) .timer-secondary-btn:hover {
 			background: var(--subtle);
 		}
 	}

@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from '#lib/utils/tv.js';
 
 	export const button = tv({
-		base: 'press inline-flex items-center justify-center gap-2 font-semibold whitespace-nowrap transition-colors duration-[var(--dur-state)] ease-out select-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress',
+		base: 'press inline-flex cursor-pointer items-center justify-center gap-2 font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-[var(--dur-state)] ease-out select-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress',
 		variants: {
 			variant: {
 				primary:
@@ -10,7 +10,8 @@
 				secondary: 'border border-border-strong bg-surface text-ink hover:bg-subtle',
 				ghost: 'text-ink-2 hover:bg-subtle hover:text-ink',
 				support: 'border border-teal bg-teal-subtle text-teal hover:bg-[color-mix(in_srgb,var(--teal)_10%,var(--surface))]',
-				destructive: 'bg-danger text-on-danger shadow-soft hover:bg-danger-hover',
+				destructive:
+					'bg-danger text-on-danger shadow-soft hover:bg-danger-hover hover:shadow-[0_10px_22px_-8px_rgba(220,38,38,0.45)] active:bg-danger-active focus-visible:outline-danger',
 				/* Gaya Stitch: navy (light) / biru muda (dark), pill penuh */
 				deep: 'bg-btn-deep text-on-btn-deep shadow-btn hover:bg-btn-deep-hover',
 				outline: 'border border-border-strong bg-surface text-heading shadow-soft hover:bg-canvas'

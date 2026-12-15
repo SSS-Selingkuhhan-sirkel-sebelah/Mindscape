@@ -103,7 +103,7 @@ export const MICRO_BREAKS: MicroBreakItem[] = [
 		durationSec: 45,
 		durationLabel: '45 detik',
 		instruction: 'Putar bahu perlahan ke belakang 5 kali, miringkan kepala ke kanan lalu kiri masing-masing 10 detik tanpa memaksa.',
-		why: 'Membantu melepas ketegangan fisik saat jeda ketik mulai melambat.'
+		why: 'Membantu melepas ketegangan fisik setelah screen time panjang di depan layar.'
 	},
 	{
 		id: 'refleksi',

@@ -1,3 +1,5 @@
+import { INDONESIA_HOTLINES, SAFETY_HOTLINE } from '#lib/config/safety.js';
+
 export interface ConsentMeta {
 	key: 'typing' | 'tabSwitch' | 'idle' | 'checkin';
 	label: string;
@@ -9,9 +11,9 @@ export interface ConsentMeta {
 export const CONSENT_ITEMS: ConsentMeta[] = [
 	{
 		key: 'typing',
-		label: 'Pola ketik dan jeda',
-		description: 'Menghitung kecepatan ketik (WPM), rasio koreksi, dan median jeda antar ketukan per 5 menit di Focus Room.',
-		collected: 'Angka WPM, rasio backspace, durasi jeda (ms)',
+		label: 'Screen time dan jeda',
+		description: 'Menghitung durasi screen time harian, rasio koreksi, dan median jeda per 5 menit di Focus Room.',
+		collected: 'Durasi screen time (jam), rasio koreksi, durasi jeda (ms)',
 		neverCollected: 'Huruf, kata, kalimat, atau isi catatan yang kamu ketik'
 	},
 	{
@@ -42,34 +44,37 @@ export interface HourBlock {
 	label: string;
 	score: number; // 0-100
 	zone: 'emas' | 'stabil' | 'lesu' | 'istirahat';
+	activeSeconds?: number;
+	tabSwitches?: number;
+	completedSessions?: number;
 }
 
-// 24 jam ritme fokus deterministik untuk persona Rani (jam emas 09:00-11:30, jam lesu 14:00-15:30).
+// 24 jam ritme fokus deterministik untuk persona Rani (jam produktif 09:00-11:30, jam lesu 14:00-15:30).
 export const FOCUS_DNA_HOURS: HourBlock[] = [
-	{ hour: 0, label: '00', score: 15, zone: 'istirahat' },
-	{ hour: 1, label: '01', score: 12, zone: 'istirahat' },
-	{ hour: 2, label: '02', score: 10, zone: 'istirahat' },
-	{ hour: 3, label: '03', score: 10, zone: 'istirahat' },
-	{ hour: 4, label: '04', score: 14, zone: 'istirahat' },
-	{ hour: 5, label: '05', score: 28, zone: 'istirahat' },
-	{ hour: 6, label: '06', score: 45, zone: 'stabil' },
-	{ hour: 7, label: '07', score: 62, zone: 'stabil' },
-	{ hour: 8, label: '08', score: 74, zone: 'stabil' },
-	{ hour: 9, label: '09', score: 88, zone: 'emas' },
-	{ hour: 10, label: '10', score: 92, zone: 'emas' },
-	{ hour: 11, label: '11', score: 85, zone: 'emas' },
-	{ hour: 12, label: '12', score: 58, zone: 'stabil' },
-	{ hour: 13, label: '13', score: 48, zone: 'stabil' },
-	{ hour: 14, label: '14', score: 34, zone: 'lesu' },
-	{ hour: 15, label: '15', score: 38, zone: 'lesu' },
-	{ hour: 16, label: '16', score: 64, zone: 'stabil' },
-	{ hour: 17, label: '17', score: 66, zone: 'stabil' },
-	{ hour: 18, label: '18', score: 52, zone: 'stabil' },
-	{ hour: 19, label: '19', score: 68, zone: 'stabil' },
-	{ hour: 20, label: '20', score: 72, zone: 'stabil' },
-	{ hour: 21, label: '21', score: 56, zone: 'stabil' },
-	{ hour: 22, label: '22', score: 35, zone: 'istirahat' },
-	{ hour: 23, label: '23', score: 22, zone: 'istirahat' }
+	{ hour: 0, label: '00', score: 15, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
+	{ hour: 1, label: '01', score: 12, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
+	{ hour: 2, label: '02', score: 10, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
+	{ hour: 3, label: '03', score: 10, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
+	{ hour: 4, label: '04', score: 14, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
+	{ hour: 5, label: '05', score: 28, zone: 'istirahat', activeSeconds: 420, tabSwitches: 1, completedSessions: 0 },
+	{ hour: 6, label: '06', score: 45, zone: 'stabil', activeSeconds: 1080, tabSwitches: 2, completedSessions: 0 },
+	{ hour: 7, label: '07', score: 62, zone: 'stabil', activeSeconds: 1620, tabSwitches: 1, completedSessions: 0 },
+	{ hour: 8, label: '08', score: 74, zone: 'stabil', activeSeconds: 2100, tabSwitches: 1, completedSessions: 1 },
+	{ hour: 9, label: '09', score: 88, zone: 'emas', activeSeconds: 2520, tabSwitches: 1, completedSessions: 1 },
+	{ hour: 10, label: '10', score: 92, zone: 'emas', activeSeconds: 2640, tabSwitches: 0, completedSessions: 1 },
+	{ hour: 11, label: '11', score: 85, zone: 'emas', activeSeconds: 2400, tabSwitches: 1, completedSessions: 1 },
+	{ hour: 12, label: '12', score: 58, zone: 'stabil', activeSeconds: 1320, tabSwitches: 2, completedSessions: 0 },
+	{ hour: 13, label: '13', score: 48, zone: 'stabil', activeSeconds: 1140, tabSwitches: 3, completedSessions: 0 },
+	{ hour: 14, label: '14', score: 34, zone: 'lesu', activeSeconds: 960, tabSwitches: 5, completedSessions: 0 },
+	{ hour: 15, label: '15', score: 38, zone: 'lesu', activeSeconds: 1080, tabSwitches: 4, completedSessions: 0 },
+	{ hour: 16, label: '16', score: 64, zone: 'stabil', activeSeconds: 1800, tabSwitches: 2, completedSessions: 1 },
+	{ hour: 17, label: '17', score: 66, zone: 'stabil', activeSeconds: 1920, tabSwitches: 1, completedSessions: 0 },
+	{ hour: 18, label: '18', score: 52, zone: 'stabil', activeSeconds: 1200, tabSwitches: 2, completedSessions: 0 },
+	{ hour: 19, label: '19', score: 68, zone: 'stabil', activeSeconds: 1980, tabSwitches: 1, completedSessions: 1 },
+	{ hour: 20, label: '20', score: 72, zone: 'stabil', activeSeconds: 2160, tabSwitches: 1, completedSessions: 1 },
+	{ hour: 21, label: '21', score: 56, zone: 'stabil', activeSeconds: 1440, tabSwitches: 2, completedSessions: 0 },
+	{ hour: 22, label: '22', score: 35, zone: 'istirahat', activeSeconds: 600, tabSwitches: 3, completedSessions: 0 },
+	{ hour: 23, label: '23', score: 22, zone: 'istirahat', activeSeconds: 300, tabSwitches: 2, completedSessions: 0 }
 ];
 
 export interface ScheduleSlot {
@@ -82,7 +87,7 @@ export interface ScheduleSlot {
 export const FOCUS_DNA_SCHEDULE: ScheduleSlot[] = [
 	{
 		time: '09:00–11:30',
-		title: 'Tugas kognitif berat (jam emas)',
+		title: 'Tugas kognitif berat (jam produktif)',
 		type: 'berat',
 		note: 'Cocok untuk analisis, menulis makalah, atau coding inti. Bagi menjadi blok 50 menit.'
 	},
@@ -151,11 +156,11 @@ export const COACH_DATA = {
 			id: 's-1',
 			title: 'Ambil jeda layar 10 menit sebelum blok kerja berikutnya',
 			duration: '10 mnt',
-			reason: 'Pindah tab naik ke 12 kali per 5 menit (baseline 5) dan jeda ketik melebar ke 680 ms.'
+			reason: 'Pindah tab naik ke 12 kali per 5 menit (baseline 5) dan screen time mencapai 8,2 jam.'
 		},
 		{
 			id: 's-2',
-			title: 'Pindahkan tugas berat ke jam emas besok pagi (09:00–11:30)',
+			title: 'Pindahkan tugas berat ke jam produktif besok pagi (09:00–11:30)',
 			duration: '50 mnt / blok',
 			reason: 'Skor fokus hari ini 61 (−1,1σ), sedangkan ritme terbaikmu konsisten di pagi hari.'
 		},
@@ -193,7 +198,7 @@ export const COACH_DATA = {
 
 export const PRIVACY_MATRIX = {
 	collected: [
-		'Kecepatan ketik (WPM), rasio koreksi, dan median jeda per 5 menit di Focus Room',
+		'Durasi screen time harian, rasio koreksi, dan median jeda per 5 menit di Focus Room',
 		'Jumlah perpindahan tab dan proporsi waktu idle (hanya angka agregat)',
 		'Isian check-in harian (mood, energi, stres 1–5, jam tidur, tag opsional)',
 		'Ringkasan angka harian untuk membentuk baseline personal dan Focus DNA'
@@ -207,13 +212,8 @@ export const PRIVACY_MATRIX = {
 };
 
 export const HELP_RESOURCES = {
-	hotline: {
-		name: 'Layanan Kesehatan Jiwa Kemenkes (SEJIWA / Hotline)',
-		numberDisplay: '119 ext. 8',
-		telHref: 'tel:119',
-		copyValue: '119 ext. 8',
-		note: 'Layanan dukungan psikologis resmi di Indonesia. Jika dalam kondisi darurat fisik, hubungi 119 atau IGD terdekat.'
-	},
+	hotline: SAFETY_HOTLINE,
+	additionalHotlines: INDONESIA_HOTLINES,
 	steps: [
 		{
 			title: 'Ambil satu tarikan napas perlahan',

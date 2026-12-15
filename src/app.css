@@ -23,7 +23,10 @@
 	--color-amber-ink: var(--amber-ink);
 	--color-danger: var(--danger);
 	--color-danger-hover: var(--danger-hover);
+	--color-danger-active: var(--danger-active);
 	--color-danger-tint: var(--danger-tint);
+	--color-danger-border: var(--danger-border);
+	--color-danger-ink: var(--danger-ink);
 	--color-on-danger: var(--on-danger);
 	--color-deep: var(--deep);
 	--color-deep-hover: var(--deep-hover);
@@ -133,9 +136,14 @@ body {
 	.anim-draw { stroke-dasharray: var(--len, 1000); animation: draw-line 1.4s cubic-bezier(0.2, 0, 0, 1) both; }
 	.anim-water-ripple { animation: water-ripple 1.8s cubic-bezier(0.2, 0, 0, 1) forwards; }
 	.anim-water-ripple-2 { animation: water-ripple 2.2s cubic-bezier(0.2, 0, 0, 1) 0.35s forwards; }
-	.lift { transition: transform var(--dur-drawer) cubic-bezier(0.2, 0, 0, 1), box-shadow var(--dur-drawer) ease-out, border-color var(--dur-state) ease-out; }
-	.lift:hover { transform: translateY(-3px); }
+	.lift { position: relative; transition: transform var(--dur-drawer) cubic-bezier(0.2, 0, 0, 1), box-shadow var(--dur-drawer) ease-out, border-color var(--dur-state) ease-out; }
+	.lift::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 6px; pointer-events: none; }
 	.press:active { transform: scale(0.97); }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+	.lift:hover { transform: translateY(-3px); }
+	.lift:hover::after { pointer-events: auto; }
 }
 
 /* Transisi halaman & ganti tema: cross-fade lembut */
@@ -162,7 +170,8 @@ body {
 	}
 
 	:root,
-	[data-theme='dark'] {
+	[data-theme='dark'],
+	[data-theme='system'] {
 		--canvas: #ffffff;
 		--surface: #ffffff;
 		--subtle: #f6f9fb;

@@ -1,25 +1,42 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { ChevronDown } from '@lucide/svelte';
+	import { ChevronDown, Clock3, ArrowLeftRight, CheckCircle2, Gauge } from '@lucide/svelte';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Card from '#lib/components/ui/Card.svelte';
 	import { DURATION, motionSafe, prefersReducedMotion } from '#lib/utils/motion.js';
+	import { formatProductiveHuman } from '#lib/stores/productiveTime.svelte.js';
 	import type { HourBlock } from '#lib/mock/features.js';
 
 	type Props = {
 		hours: HourBlock[];
+		subtitle?: string;
+		defaultHour?: number;
+		sourceBadge?: string;
 		class?: string;
 	};
 
-	let { hours, class: className = '' }: Props = $props();
+	let {
+		hours,
+		subtitle = 'Skor fokus per jam dihitung dari durasi aktif nyata, stabilitas pindah tab, dan sesi Focus Room tuntas.',
+		defaultHour,
+		sourceBadge = 'Skor 45% aktif · 35% stabil · 20% sesi',
+		class: className = ''
+	}: Props = $props();
 
 	let range = $state<'aktif' | 'penuh'>('aktif');
 	let selectedHour = $state<number>(10);
+	let userPickedHour = $state<boolean>(false);
 	let drawerOpen = $state(true);
 	let mounted = $state(false);
 
 	onMount(() => {
+		if (defaultHour !== undefined) {
+			selectedHour = defaultHour;
+			if (defaultHour < 6) {
+				range = 'penuh';
+			}
+		}
 		if (prefersReducedMotion()) {
 			mounted = true;
 			return;
@@ -30,20 +47,45 @@
 		return () => cancelAnimationFrame(id);
 	});
 
+	$effect(() => {
+		if (!userPickedHour && defaultHour !== undefined) {
+			selectedHour = defaultHour;
+		}
+	});
+
 	const visibleHours = $derived(range === 'aktif' ? hours.filter((h) => h.hour >= 6 && h.hour <= 23) : hours);
 
 	const active = $derived(
-		visibleHours.find((h) => h.hour === selectedHour) ?? visibleHours.find((h) => h.hour === 10) ?? visibleHours[0]
+		visibleHours.find((h) => h.hour === selectedHour) ??
+			visibleHours.find((h) => h.score > 0) ??
+			visibleHours.find((h) => h.hour === 10) ??
+			visibleHours[0]
 	);
 
 	const activeIndex = $derived(visibleHours.findIndex((h) => h.hour === active?.hour));
 
+	function formatHourRangeLabel(zone: HourBlock['zone']): string {
+		const matched = hours.filter((h) => h.zone === zone).map((h) => h.hour);
+		if (matched.length === 0) return '';
+		const first = String(matched[0]).padStart(2, '0');
+		const last = String(matched[matched.length - 1]).padStart(2, '0');
+		return first === last ? ` (${first}:00)` : ` (${first}–${last})`;
+	}
+
+	const peakLegendSuffix = $derived(formatHourRangeLabel('emas'));
+	const slumpLegendSuffix = $derived(formatHourRangeLabel('lesu'));
+
 	const zoneLabel: Record<HourBlock['zone'], string> = {
-		emas: 'Jam emas',
+		emas: 'Jam produktif',
 		stabil: 'Normal / stabil',
 		lesu: 'Jam lesu',
-		istirahat: 'Istirahat'
+		istirahat: 'Belum ada aktivitas'
 	};
+
+	function pickHour(hour: number) {
+		userPickedHour = true;
+		selectedHour = hour;
+	}
 
 	function barClasses(zone: HourBlock['zone'], isSelected: boolean): string {
 		const ring = isSelected ? 'ring-2 ring-ocean/40 scale-x-105' : 'opacity-90 hover:opacity-100';
@@ -70,15 +112,15 @@
 		if (e.key === 'ArrowRight') {
 			e.preventDefault();
 			const next = visibleHours[Math.min(visibleHours.length - 1, idx + 1)];
-			if (next) selectedHour = next.hour;
+			if (next) pickHour(next.hour);
 		} else if (e.key === 'ArrowLeft') {
 			e.preventDefault();
 			const prev = visibleHours[Math.max(0, idx - 1)];
-			if (prev) selectedHour = prev.hour;
+			if (prev) pickHour(prev.hour);
 		} else if (e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
 			const current = visibleHours[idx];
-			if (current) selectedHour = current.hour;
+			if (current) pickHour(current.hour);
 		}
 	}
 
@@ -98,7 +140,7 @@
 				Peta ritme fokus harian ({range === 'aktif' ? '06:00 – 23:00' : '00:00 – 23:00'})
 			</h2>
 			<p class="text-xs text-ink-2">
-				Distribusi konsentrasi per jam dari sesi Focus Room pribadimu. Klik atau arahkan kursor ke batang jam.
+				{subtitle}
 			</p>
 		</div>
 
@@ -106,7 +148,7 @@
 			<div class="flex flex-wrap items-center gap-3.5 text-xs font-medium text-ink-2">
 				<span class="inline-flex items-center gap-1.5">
 					<span class="size-2.5 rounded-full bg-ocean"></span>
-					Jam emas (09–11)
+					Jam produktif{peakLegendSuffix}
 				</span>
 				<span class="inline-flex items-center gap-1.5">
 					<span class="size-2.5 rounded-full bg-border-strong"></span>
@@ -114,7 +156,7 @@
 				</span>
 				<span class="inline-flex items-center gap-1.5">
 					<span class="size-2.5 rounded-full bg-amber"></span>
-					Jam lesu (14–15)
+					Jam lesu{slumpLegendSuffix}
 				</span>
 			</div>
 
@@ -157,7 +199,7 @@
 					class="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-full border border-[var(--deep-border)] bg-deep px-3.5 py-1.5 font-metric text-xs leading-none whitespace-nowrap text-on-deep shadow-deep transition-all duration-[var(--dur-drawer)] ease-[var(--ease-drawer)]"
 					style="left: {tooltipLeftPct}%"
 				>
-					{active.label}:00 · Skor fokus {active.score} · {zoneLabel[active.zone]}
+					{active.label}:00 · Skor {active.score}/100 · {zoneLabel[active.zone]}
 				</div>
 			{/if}
 
@@ -169,14 +211,14 @@
 			>
 				{#each visibleHours as h, idx (h.hour)}
 					{@const isSelected = active?.hour === h.hour}
-					{@const heightPct = Math.max(12, h.score)}
+					{@const heightPct = h.score > 0 ? Math.max(14, h.score) : 8}
 					<button
 						type="button"
 						aria-label="Pukul {h.label}:00, skor fokus {h.score}, {zoneLabel[h.zone]}"
 						aria-pressed={isSelected}
-						onmouseenter={() => (selectedHour = h.hour)}
-						onfocus={() => (selectedHour = h.hour)}
-						onclick={() => (selectedHour = h.hour)}
+						onmouseenter={() => pickHour(h.hour)}
+						onfocus={() => pickHour(h.hour)}
+						onclick={() => pickHour(h.hour)}
 						onkeydown={(e) => handleKeydown(e, idx)}
 						class="group flex flex-col items-center gap-2 rounded-lg py-1 focus-visible:outline-ocean"
 					>
@@ -198,14 +240,57 @@
 		</div>
 	</div>
 
-	<!-- Active Bar Detail Strip (helpful on narrow mobile screens) -->
+	<!-- Detail Statistik Jam Terpilih (Desktop & Mobile) -->
 	{#if active}
-		<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-subtle/60 px-4 py-2.5 text-xs text-ink-2 sm:hidden">
-			<span class="font-metric font-semibold text-heading">
-				{active.label}:00–{String((active.hour + 1) % 24).padStart(2, '0')}:00
-			</span>
-			<span>Skor <strong class="font-metric text-heading">{active.score}/100</strong></span>
-			<span class="font-medium text-ink">{zoneLabel[active.zone]}</span>
+		{@const activeSec = active.activeSeconds ?? 0}
+		{@const switches = active.tabSwitches ?? 0}
+		{@const doneSessions = active.completedSessions ?? 0}
+		<div class="grid grid-cols-2 gap-3 rounded-xl border border-border bg-subtle/60 p-3.5 text-xs sm:grid-cols-4">
+			<div class="flex items-start gap-2">
+				<Gauge class="mt-0.5 size-4 shrink-0 text-ocean" aria-hidden="true" />
+				<div class="min-w-0">
+					<p class="text-[11px] text-ink-3">
+						Pukul {active.label}:00–{String((active.hour + 1) % 24).padStart(2, '0')}:00
+					</p>
+					<p class="font-metric text-sm font-semibold text-heading">
+						{active.score}/100
+						<span class="font-sans text-[11px] font-medium text-ink-2">· {zoneLabel[active.zone]}</span>
+					</p>
+				</div>
+			</div>
+
+			<div class="flex items-start gap-2">
+				<Clock3 class="mt-0.5 size-4 shrink-0 text-teal" aria-hidden="true" />
+				<div class="min-w-0">
+					<p class="text-[11px] text-ink-3">Durasi aktif nyata</p>
+					<p class="font-metric text-sm font-semibold text-heading">
+						{activeSec > 0 ? formatProductiveHuman(activeSec) : 'Belum ada'}
+					</p>
+				</div>
+			</div>
+
+			<div class="flex items-start gap-2">
+				<ArrowLeftRight class="mt-0.5 size-4 shrink-0 text-amber-ink" aria-hidden="true" />
+				<div class="min-w-0">
+					<p class="text-[11px] text-ink-3">Pindah tab</p>
+					<p class="font-metric text-sm font-semibold text-heading">
+						{switches}x
+						<span class="font-sans text-[11px] font-medium text-ink-2">
+							{switches <= 1 ? '· Terjaga' : switches <= 3 ? '· Sedang' : '· Sering'}
+						</span>
+					</p>
+				</div>
+			</div>
+
+			<div class="flex items-start gap-2">
+				<CheckCircle2 class="mt-0.5 size-4 shrink-0 text-ocean" aria-hidden="true" />
+				<div class="min-w-0">
+					<p class="text-[11px] text-ink-3">Sesi Focus Room</p>
+					<p class="font-metric text-sm font-semibold text-heading">
+						{doneSessions} selesai
+					</p>
+				</div>
+			</div>
 		</div>
 	{/if}
 
@@ -219,24 +304,31 @@
 				onclick={() => (drawerOpen = !drawerOpen)}
 				class="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-ocean transition-colors hover:text-heading"
 			>
-				<span>Kenapa pola ini terbentuk?</span>
+				<span>Bagaimana poin fokus dihitung?</span>
 				<ChevronDown
 					class="size-4 transition-transform duration-[var(--dur-drawer)] {drawerOpen ? 'rotate-180' : ''}"
 					aria-hidden="true"
 				/>
 			</button>
-			<span class="font-metric text-xs text-ink-2">Klasterisasi K-Means · k=3</span>
+			<span class="font-metric text-xs text-ink-2">{sourceBadge}</span>
 		</div>
 
 		{#if drawerOpen}
-			<p
+			<div
 				id="dna-drawer-body"
 				transition:slide={{ duration: motionSafe(DURATION.drawer), easing: cubicOut }}
-				class="pt-2 text-sm leading-relaxed text-ink-2"
+				class="space-y-2 pt-2 text-xs leading-relaxed text-ink-2 sm:text-sm"
 			>
-				Dihitung dari <span class="font-metric font-medium text-heading">38 sesi Focus Room</span> milikmu sendiri —
-				tanpa membandingkan dengan orang lain.
-			</p>
+				<p>
+					Skor fokus <span class="font-metric font-medium text-heading">0–100</span> per jam tidak hanya menghitung lama tab terbuka,
+					melainkan gabungan <span class="font-metric font-medium text-heading">45%</span> durasi aktif nyata (ada interaksi &lt; 2 mnt, target 45 mnt/jam),
+					<span class="font-metric font-medium text-heading">35%</span> stabilitas fokus (minim pindah tab), dan
+					<span class="font-metric font-medium text-heading">20%</span> bonus penyelesaian sesi Focus Room.
+				</p>
+				<p class="font-metric text-xs text-ink-3">
+					Zona otomatis: ≥ 75 Jam produktif · 45–74 Normal · 1–44 Jam lesu · 0 Belum ada aktivitas.
+				</p>
+			</div>
 		{/if}
 	</div>
 

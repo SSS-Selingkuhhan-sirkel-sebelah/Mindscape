@@ -18,7 +18,10 @@
 	--amber-ink: #904d00;
 	--danger: #dc2626;
 	--danger-hover: #b91c1c;
+	--danger-active: #991b1b;
 	--danger-tint: #fef2f2;
+	--danger-border: #fecaca;
+	--danger-ink: #b91c1c;
 	--on-danger: #ffffff;
 
 	/* Semantik "deep ocean": navy di light, kartu biasa di dark (sesuai Stitch). */
@@ -31,6 +34,22 @@
 	--btn-deep-hover: #082836;
 	--on-btn-deep: #ffffff;
 	--deep-border: transparent;
+	--deep-badge-teal-bg: rgba(20, 184, 166, 0.16);
+	--deep-badge-teal-border: rgba(45, 212, 191, 0.42);
+	--deep-badge-teal-ink: #ccfbf1;
+	--deep-badge-amber-bg: rgba(245, 158, 11, 0.18);
+	--deep-badge-amber-border: rgba(251, 191, 36, 0.48);
+	--deep-badge-amber-ink: #fef3c7;
+	--deep-badge-ocean-bg: rgba(56, 189, 248, 0.18);
+	--deep-badge-ocean-border: rgba(56, 189, 248, 0.42);
+	--deep-badge-ocean-ink: #e0f2fe;
+	--deep-badge-neutral-bg: rgba(255, 255, 255, 0.1);
+	--deep-badge-neutral-border: rgba(255, 255, 255, 0.22);
+	--wave-teal: #2dd4bf;
+	--wave-amber: #fbbf24;
+	--wave-baseline: rgba(203, 213, 225, 0.42);
+	--ambient-ocean: rgba(2, 132, 199, 0.08);
+	--ambient-teal: rgba(15, 118, 110, 0.08);
 
 	--shadow-soft: 0 8px 24px -12px rgba(11, 53, 71, 0.08);
 	--shadow-lift: 0 18px 38px -12px rgba(11, 53, 71, 0.18);
@@ -58,7 +77,10 @@
 	--amber-ink: #fcd34d;
 	--danger: #dc2626;
 	--danger-hover: #b91c1c;
+	--danger-active: #991b1b;
 	--danger-tint: #3b1319;
+	--danger-border: rgba(248, 113, 113, 0.35);
+	--danger-ink: #fca5a5;
 	--on-danger: #ffffff;
 
 	--deep: #111b2e;
@@ -70,6 +92,22 @@
 	--btn-deep-hover: #7dd3fc;
 	--on-btn-deep: #0b1220;
 	--deep-border: #24344d;
+	--deep-badge-teal-bg: rgba(45, 212, 191, 0.14);
+	--deep-badge-teal-border: rgba(45, 212, 191, 0.36);
+	--deep-badge-teal-ink: #99f6e4;
+	--deep-badge-amber-bg: rgba(251, 191, 36, 0.16);
+	--deep-badge-amber-border: rgba(251, 191, 36, 0.42);
+	--deep-badge-amber-ink: #fde68a;
+	--deep-badge-ocean-bg: rgba(56, 189, 248, 0.16);
+	--deep-badge-ocean-border: rgba(56, 189, 248, 0.36);
+	--deep-badge-ocean-ink: #bae6fd;
+	--deep-badge-neutral-bg: rgba(241, 245, 249, 0.08);
+	--deep-badge-neutral-border: rgba(148, 163, 184, 0.28);
+	--wave-teal: #2dd4bf;
+	--wave-amber: #fbbf24;
+	--wave-baseline: rgba(148, 163, 184, 0.42);
+	--ambient-ocean: rgba(56, 189, 248, 0.08);
+	--ambient-teal: rgba(45, 212, 191, 0.07);
 
 	--shadow-soft: none;
 	--shadow-lift: 0 18px 38px -12px rgba(0, 0, 0, 0.5);
@@ -79,7 +117,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-	:root:not([data-theme='light']) {
+	:root[data-theme='system'] {
 		--canvas: #0b1220;
 		--surface: #111b2e;
 		--subtle: #1a2740;
@@ -96,6 +134,13 @@
 		--amber: #fbbf24;
 		--amber-tint: #422006;
 		--amber-ink: #fcd34d;
+		--danger: #dc2626;
+		--danger-hover: #b91c1c;
+		--danger-active: #991b1b;
+		--danger-tint: #3b1319;
+		--danger-border: rgba(248, 113, 113, 0.35);
+		--danger-ink: #fca5a5;
+		--on-danger: #ffffff;
 
 		--deep: #111b2e;
 		--deep-hover: #1a2740;
@@ -106,6 +151,22 @@
 		--btn-deep-hover: #7dd3fc;
 		--on-btn-deep: #0b1220;
 		--deep-border: #24344d;
+	--deep-badge-teal-bg: rgba(45, 212, 191, 0.14);
+	--deep-badge-teal-border: rgba(45, 212, 191, 0.36);
+	--deep-badge-teal-ink: #99f6e4;
+	--deep-badge-amber-bg: rgba(251, 191, 36, 0.16);
+	--deep-badge-amber-border: rgba(251, 191, 36, 0.42);
+	--deep-badge-amber-ink: #fde68a;
+	--deep-badge-ocean-bg: rgba(56, 189, 248, 0.16);
+	--deep-badge-ocean-border: rgba(56, 189, 248, 0.36);
+	--deep-badge-ocean-ink: #bae6fd;
+	--deep-badge-neutral-bg: rgba(241, 245, 249, 0.08);
+	--deep-badge-neutral-border: rgba(148, 163, 184, 0.28);
+	--wave-teal: #2dd4bf;
+	--wave-amber: #fbbf24;
+	--wave-baseline: rgba(148, 163, 184, 0.42);
+	--ambient-ocean: rgba(56, 189, 248, 0.08);
+	--ambient-teal: rgba(45, 212, 191, 0.07);
 
 		--shadow-soft: none;
 		--shadow-lift: 0 18px 38px -12px rgba(0, 0, 0, 0.5);

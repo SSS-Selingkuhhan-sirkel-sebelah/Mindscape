@@ -24,6 +24,7 @@
 	import { INITIAL_FOCUS_TASKS, TODAY_SUMMARY } from '#lib/mock/demo.js';
 	import { checkSafetyText } from '#lib/safety.js';
 	import { consent } from '#lib/stores/consent.svelte.js';
+	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { formatNumber } from '#lib/utils/format.js';
@@ -33,7 +34,6 @@
 
 	let tasks = $state<FocusTask[]>(INITIAL_FOCUS_TASKS.map((t) => ({ ...t })));
 	let notes = $state('');
-	let sensingPaused = $state(false);
 	let quietMode = $state(false);
 	let signalOpen = $state(false);
 	let showMicroBreak = $state(false);
@@ -42,23 +42,23 @@
 	const hasAnySensingConsent = $derived(
 		consent.state.typing || consent.state.tabSwitch || consent.state.idle
 	);
-	const sensingActive = $derived(!sensingPaused && hasAnySensingConsent);
+	const sensingActive = $derived(hasAnySensingConsent);
 
 	const activeTask = $derived(tasks.find((t) => !t.done) ?? null);
 	const activeTaskTitle = $derived(activeTask ? activeTask.title : 'Refleksi bebas');
 	const timerEyebrow = $derived(
 		activeTask?.category === 'ringan'
 			? 'SESI FOKUS · TUGAS RINGAN'
-			: 'SESI FOKUS · TUGAS BERAT (JAM EMAS)'
+			: 'SESI FOKUS · TUGAS BERAT (JAM PRODUKTIF)'
 	);
 
 	const signalRows = $derived([
 		{
-			id: 'wpm',
-			label: 'Kecepatan ketik',
+			id: 'screen_time',
+			label: 'Screen time',
 			enabled: consent.state.typing,
-			value: `${TODAY_SUMMARY.typing.wpm} WPM`,
-			baseline: `baseline ${TODAY_SUMMARY.typing.baselineWpm} WPM`
+			value: `${formatNumber(TODAY_SUMMARY.screenTime.hours, 1)} jam`,
+			baseline: `baseline ${formatNumber(TODAY_SUMMARY.screenTime.baselineHours, 1)} jam`
 		},
 		{
 			id: 'pause',
@@ -89,20 +89,6 @@
 		theme.set(themeCycle[(idx + 1) % themeCycle.length]);
 	}
 
-	function toggleSensingPause() {
-		if (!hasAnySensingConsent) {
-			goto('/app/privasi');
-			return;
-		}
-		sensingPaused = !sensingPaused;
-		toast.push(
-			sensingPaused
-				? 'Sensing agregat dijeda sementara. Isi ketikan tetap tidak direkam.'
-				: 'Sensing agregat aktif kembali untuk ritme 5 menitan.',
-			sensingPaused ? 'neutral' : 'teal'
-		);
-	}
-
 	function toggleQuietMode() {
 		quietMode = !quietMode;
 		if (quietMode) {
@@ -125,6 +111,7 @@
 	}
 
 	function handleSessionComplete() {
+		productiveTime.recordFocusSessionComplete();
 		showMicroBreak = true;
 	}
 </script>
@@ -158,50 +145,8 @@
 				</h1>
 			</div>
 
-			<!-- Kanan: Pill sensing + Mode Hening + Tema + Bantuan -->
+			<!-- Kanan: Ambient + Mode Hening + Tema + Bantuan -->
 			<div class="flex items-center justify-end gap-1.5 sm:gap-2">
-				<!-- Pill sensing agregat (desktop) -->
-				<div
-					class="hidden items-center gap-2 rounded-full border py-1 pr-1.5 pl-3.5 text-xs whitespace-nowrap transition-colors duration-[var(--dur-state)] xl:inline-flex {sensingActive
-						? 'border-teal/40 bg-teal-subtle text-teal'
-						: sensingPaused
-							? 'border-amber/40 bg-amber-tint text-amber-ink'
-							: 'border-border bg-subtle text-ink-2'}"
-				>
-					<span class="inline-flex items-center gap-2 font-medium">
-						<span
-							class="inline-block size-1.5 rounded-full {sensingActive
-								? 'bg-[#14B8A6]'
-								: sensingPaused
-									? 'bg-amber'
-									: 'bg-ink-3'}"
-							aria-hidden="true"
-						></span>
-						{#if sensingActive}
-							<span>Sensing agregat aktif · Isi ketikan tidak direkam</span>
-						{:else if sensingPaused}
-							<span>Sensing agregat dijeda</span>
-						{:else}
-							<span>Sensing nonaktif (Pusat Privasi)</span>
-						{/if}
-					</span>
-					<button
-						type="button"
-						onclick={toggleSensingPause}
-						class="press inline-flex items-center justify-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--dur-state)] {sensingActive
-							? 'border-teal/40 bg-surface text-heading hover:bg-canvas'
-							: 'border-border-strong bg-surface text-heading hover:bg-canvas'}"
-					>
-						{#if !hasAnySensingConsent}
-							Atur izin
-						{:else if sensingPaused}
-							Lanjutkan
-						{:else}
-							Jeda sensing
-						{/if}
-					</button>
-				</div>
-
 				<!-- Suara ambient sintetis (hujan / ombak / ruang hening) -->
 				<AmbientSoundControl />
 
@@ -244,48 +189,6 @@
 			</div>
 		</div>
 	</header>
-
-	<!-- Strip privasi ringkas untuk layar < xl (sesuai Stitch Mobile) -->
-	<div class="mt-4 flex justify-center xl:hidden">
-		<div
-			class="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border py-1 pr-1.5 pl-3 text-xs {sensingActive
-				? 'border-teal/40 bg-teal-subtle text-teal'
-				: sensingPaused
-					? 'border-amber/40 bg-amber-tint text-amber-ink'
-					: 'border-border bg-subtle text-ink-2'}"
-		>
-			<span class="inline-flex items-center gap-1.5 font-medium">
-				<span
-					class="size-1.5 shrink-0 rounded-full {sensingActive
-						? 'bg-[#14B8A6]'
-						: sensingPaused
-							? 'bg-amber'
-							: 'bg-ink-3'}"
-					aria-hidden="true"
-				></span>
-				{#if sensingActive}
-					<span>Sensing agregat aktif · Isi ketikan tidak direkam</span>
-				{:else if sensingPaused}
-					<span>Sensing agregat dijeda</span>
-				{:else}
-					<span>Sensing nonaktif</span>
-				{/if}
-			</span>
-			<button
-				type="button"
-				onclick={toggleSensingPause}
-				class="rounded-full border border-teal/35 bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-heading hover:bg-canvas"
-			>
-				{#if !hasAnySensingConsent}
-					Privasi
-				{:else if sensingPaused}
-					Lanjut
-				{:else}
-					Jeda
-				{/if}
-			</button>
-		</div>
-	</div>
 
 	<!-- Area kerja utama: 66/34 di desktop, terpusat saat Mode Hening -->
 	<div
@@ -376,8 +279,18 @@
 				></textarea>
 
 				<div class="flex flex-wrap items-center justify-between gap-2">
-					<span class="text-xs text-ink-2">
-						Tersimpan lokal di browser · Hanya ritme waktu &amp; jeda yang dihitung
+					<span class="inline-flex items-center gap-2 text-xs text-ink-2">
+						<span
+							class="size-1.5 shrink-0 rounded-full {sensingActive ? 'bg-[#14B8A6]' : 'bg-ink-3'}"
+							aria-hidden="true"
+						></span>
+						<span>
+							{#if sensingActive}
+								Sensing agregat aktif · Isi ketikan tidak direkam
+							{:else}
+								Sensing nonaktif · Isi ketikan tidak direkam
+							{/if}
+						</span>
 					</span>
 					<button
 						type="button"
@@ -416,17 +329,19 @@
 						: 'hidden lg:flex'}"
 				>
 					<div class="flex items-start justify-between gap-3">
-						<div class="space-y-1">
+						<div class="space-y-1.5">
 							<h2 class="font-display text-[18px] leading-[24px] font-medium text-heading">
 								Sinyal agregat (window 5 menit)
 							</h2>
-							<p class="text-xs text-ink-3">
-								{#if sensingPaused}
-									Sensing dijeda sementara agar kamu bisa bekerja tanpa pembacaan ritme.
-								{:else if !hasAnySensingConsent}
-									Izin sinyal dimatikan di Pusat Privasi.
+							<p class="inline-flex items-center gap-1.5 text-xs font-medium {sensingActive ? 'text-teal' : 'text-ink-3'}">
+								<span
+									class="size-1.5 shrink-0 rounded-full {sensingActive ? 'bg-[#14B8A6]' : 'bg-ink-3'}"
+									aria-hidden="true"
+								></span>
+								{#if sensingActive}
+									<span>Sensing agregat aktif · Isi ketikan tidak direkam</span>
 								{:else}
-									Diciutkan agar kamu tetap fokus pada tugas.
+									<span>Izin sinyal dimatikan di Pusat Privasi</span>
 								{/if}
 							</p>
 						</div>
@@ -450,52 +365,35 @@
 							transition:slide={{ duration: motionSafe(DURATION.drawer), easing: cubicOut }}
 							class="flex flex-col gap-3 border-t border-border pt-3"
 						>
-							{#if sensingPaused}
-								<div class="flex flex-col gap-2.5 rounded-xl border border-amber/40 bg-amber-tint p-3.5 text-xs text-amber-ink">
-									<p class="leading-relaxed">
-										Pembacaan sinyal agregat sedang dijeda untuk sesi ini. Tidak ada metrik yang diperbarui sampai kamu melanjutkannya.
-									</p>
-									<div>
-										<button
-											type="button"
-											onclick={toggleSensingPause}
-											class="rounded-full border border-amber/50 bg-surface px-3 py-1 text-xs font-semibold text-heading hover:bg-canvas"
-										>
-											Lanjutkan sensing
-										</button>
-									</div>
-								</div>
-							{:else}
-								<p class="flex items-start gap-2 text-xs leading-relaxed text-ink-2">
-									<ShieldCheck class="mt-0.5 size-4 shrink-0 text-teal" aria-hidden="true" />
-									<span>Hanya statistik waktu dan jumlah yang dihitung. Isi ketikan tidak pernah direkam.</span>
-								</p>
+							<p class="flex items-start gap-2 text-xs leading-relaxed text-ink-2">
+								<ShieldCheck class="mt-0.5 size-4 shrink-0 text-teal" aria-hidden="true" />
+								<span>Hanya statistik waktu dan jumlah yang dihitung. Isi ketikan tidak pernah direkam.</span>
+							</p>
 
-								<div class="grid grid-cols-2 gap-2.5">
-									{#each signalRows as row (row.id)}
-										<div
-											class="rounded-xl border border-border p-3 {row.enabled
-												? 'bg-canvas'
-												: 'bg-subtle/60 opacity-80'}"
-										>
-											<div class="flex items-center justify-between gap-1">
-												<span class="text-[11px] font-medium text-ink-2">{row.label}</span>
-												{#if !row.enabled}
-													<Pill tone="neutral" icon={Lock} class="!px-1.5 !py-0.5 !text-[10px]">Mati</Pill>
-												{/if}
-											</div>
-											{#if row.enabled}
-												<p class="font-metric mt-1 text-sm font-semibold text-heading">{row.value}</p>
-												<p class="font-metric mt-0.5 text-[11px] text-ink-3">{row.baseline}</p>
-											{:else}
-												<p class="mt-1 text-[11px] leading-snug text-ink-3">
-													Aktifkan di <a href="/app/privasi" class="text-ocean underline">Privasi</a>.
-												</p>
+							<div class="grid grid-cols-2 gap-2.5">
+								{#each signalRows as row (row.id)}
+									<div
+										class="rounded-xl border border-border p-3 {row.enabled
+											? 'bg-canvas'
+											: 'bg-subtle/60 opacity-80'}"
+									>
+										<div class="flex items-center justify-between gap-1">
+											<span class="text-[11px] font-medium text-ink-2">{row.label}</span>
+											{#if !row.enabled}
+												<Pill tone="neutral" icon={Lock} class="!px-1.5 !py-0.5 !text-[10px]">Mati</Pill>
 											{/if}
 										</div>
-									{/each}
-								</div>
-							{/if}
+										{#if row.enabled}
+											<p class="font-metric mt-1 text-sm font-semibold text-heading">{row.value}</p>
+											<p class="font-metric mt-0.5 text-[11px] text-ink-3">{row.baseline}</p>
+										{:else}
+											<p class="mt-1 text-[11px] leading-snug text-ink-3">
+												Aktifkan di <a href="/app/privasi" class="text-ocean underline">Privasi</a>.
+											</p>
+										{/if}
+									</div>
+								{/each}
+							</div>
 						</div>
 					{/if}
 				</section>

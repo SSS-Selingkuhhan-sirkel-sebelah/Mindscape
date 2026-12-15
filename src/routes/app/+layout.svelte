@@ -1,13 +1,21 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import Sidebar from '#lib/components/layout/Sidebar.svelte';
 	import TopBar from '#lib/components/layout/TopBar.svelte';
 	import BottomNav from '#lib/components/layout/BottomNav.svelte';
 	import DisclaimerFooter from '#lib/components/domain/DisclaimerFooter.svelte';
 	import QuickCalmModal from '#lib/components/domain/QuickCalmModal.svelte';
+	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	// Mulai hitung durasi Jam Produktif saat pengguna masuk area /app sampai tab ditutup.
+	onMount(() => {
+		productiveTime.startTracking();
+		return () => productiveTime.stopTracking();
+	});
 
 	// Focus Room berjalan imersif tanpa sidebar & bottom nav (sesuai design.md bagian 4).
 	const isImmersive = $derived(page.url.pathname === '/app/focus' || page.url.pathname.startsWith('/app/focus/'));

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { HourBlock } from '#lib/mock/features.js';
+	import { formatProductiveHuman } from '#lib/stores/productiveTime.svelte.js';
 
 	type Props = {
 		hours: HourBlock[];
@@ -16,6 +17,12 @@
 		if (zone === 'stabil') return 'bg-teal-subtle text-teal border-teal/40';
 		return 'bg-subtle text-ink-3 border-border';
 	}
+
+	function tooltipFor(h: HourBlock): string {
+		const dur = h.activeSeconds ? formatProductiveHuman(h.activeSeconds) : 'Belum ada aktivitas';
+		const tabs = h.tabSwitches ?? 0;
+		return `Pukul ${h.label}:00 · Skor ${h.score}/100 · Aktif ${dur} · ${tabs}x pindah tab`;
+	}
 </script>
 
 <div class="space-y-2 {className}">
@@ -24,10 +31,10 @@
 		{#each activeHours as h (h.hour)}
 			<div
 				class="flex flex-col items-center justify-center rounded-[var(--radius-control)] border px-1 py-2 text-center {cellClass(h.zone)}"
-				title="Pukul {h.label}:00 · Skor {h.score}"
+				title={tooltipFor(h)}
 			>
 				<span class="font-metric text-[11px] font-semibold">{h.label}</span>
-				<span class="font-metric text-[10px] opacity-85">{h.score}</span>
+				<span class="font-metric text-[10px] opacity-85">{h.score > 0 ? h.score : '—'}</span>
 			</div>
 		{/each}
 	</div>

@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Shield, HeartHandshake, Sun, Moon, Monitor, Wind } from '@lucide/svelte';
+	import { Shield, HeartHandshake, Sun, Moon, Monitor } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
-	import { calmModal } from '#lib/stores/calm.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
 
 	const themeCycle: ThemeChoice[] = ['light', 'dark', 'system'];
@@ -33,16 +32,6 @@
 	</div>
 
 	<div class="flex shrink-0 items-center gap-1">
-		<button
-			type="button"
-			onclick={() => calmModal.show(1)}
-			aria-label="Buka panduan napas 1 menit"
-			title="Napas 1 menit"
-			class="press inline-flex size-10 items-center justify-center rounded-full text-ocean transition-colors duration-[var(--dur-state)] hover:bg-subtle"
-		>
-			<Wind class="size-[18px]" aria-hidden="true" />
-		</button>
-
 		<button
 			type="button"
 			onclick={nextTheme}

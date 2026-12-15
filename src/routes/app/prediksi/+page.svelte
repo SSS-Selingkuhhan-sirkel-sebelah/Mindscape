@@ -28,7 +28,7 @@
 		},
 		{
 			id: 'p-2',
-			title: 'Geser 1 tugas berat ke jam emas',
+			title: 'Geser 1 tugas berat ke jam produktif',
 			note: 'Jadwalkan di rentang 09:00–11:30 saat fokus paling stabil.'
 		},
 		{

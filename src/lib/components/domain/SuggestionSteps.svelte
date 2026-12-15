@@ -21,25 +21,22 @@
 	}
 </script>
 
-<Card padding="lg" class="space-y-4 rounded-2xl {className}">
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<div class="space-y-0.5">
-			<h2 class="font-display text-headline-md font-medium text-heading">3 langkah ringan hari ini</h2>
-			<p class="text-xs text-ink-2">Pilih satu saja dulu — tandai saat sudah dicoba.</p>
-		</div>
+<Card padding="md" class="space-y-3.5 rounded-2xl {className}">
+	<div class="flex items-center justify-between gap-2">
+		<h2 class="text-sm font-semibold text-heading">Langkah hari ini</h2>
 		<Pill tone={completedCount === visibleItems.length && visibleItems.length > 0 ? 'teal' : 'neutral'} metric>
-			{completedCount}/{visibleItems.length} dicoba
+			{completedCount}/{visibleItems.length}
 		</Pill>
 	</div>
 
-	<ol use:revealGroup={{ gap: 0.06 }} class="flex flex-col gap-3">
+	<ol use:revealGroup={{ gap: 0.06 }} class="flex flex-col gap-2.5">
 		{#each visibleItems as step, i (step.id)}
 			{@const checked = doneIds.includes(step.id)}
 			{@const indexLabel = String(i + 1).padStart(2, '0')}
 			<li
 				data-item
 				class="rounded-xl border transition-all duration-[var(--dur-drawer)] ease-[var(--ease-drawer)] {checked
-					? 'border-teal/40 bg-teal-subtle/70'
+					? 'border-teal/40 bg-teal-subtle/60'
 					: 'border-border bg-canvas hover:border-border-strong'}"
 			>
 				<button
@@ -48,12 +45,12 @@
 					aria-checked={checked}
 					aria-label="Tandai langkah selesai: {step.title}"
 					onclick={() => toggle(step.id)}
-					class="flex w-full items-start gap-3.5 p-3.5 text-left"
+					class="flex w-full items-start gap-3 p-3 text-left"
 				>
 					<span
-						class="font-metric mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-medium transition-all duration-[var(--dur-drawer)] {checked
+						class="font-metric mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium transition-all duration-[var(--dur-drawer)] {checked
 							? 'scale-105 border-teal bg-teal text-white'
-							: 'border-teal/40 bg-teal-subtle text-teal'}"
+							: 'border-border-strong bg-surface text-ink-2'}"
 						aria-hidden="true"
 					>
 						{#if checked}
@@ -63,23 +60,18 @@
 						{/if}
 					</span>
 
-					<span class="min-w-0 flex-1 space-y-1.5">
-						<span class="flex flex-wrap items-start justify-between gap-2">
+					<span class="min-w-0 flex-1 space-y-1">
+						<span class="flex items-start justify-between gap-2">
 							<span
-								class="text-sm leading-snug font-semibold transition-colors duration-[var(--dur-state)] {checked
+								class="text-[13px] leading-snug font-semibold transition-colors duration-[var(--dur-state)] {checked
 									? 'text-ink-3 line-through'
 									: 'text-heading'}"
 							>
 								{step.title}
 							</span>
-							<Pill tone={checked ? 'teal' : 'ocean'} metric class="shrink-0">
-								{step.duration}
-							</Pill>
+							<span class="font-metric shrink-0 text-[11px] text-ink-3">{step.duration}</span>
 						</span>
-						<span class="block text-xs leading-relaxed text-ink-2">
-							<strong class="font-semibold text-ink">Alasan:</strong>
-							{step.reason}
-						</span>
+						<span class="block text-xs leading-relaxed text-ink-3">{step.reason}</span>
 					</span>
 				</button>
 			</li>

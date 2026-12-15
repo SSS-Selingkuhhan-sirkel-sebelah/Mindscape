@@ -16,11 +16,11 @@
 
 	const rows = $derived([
 		{
-			id: 'wpm',
-			label: 'Kecepatan ketik',
+			id: 'screen_time',
+			label: 'Screen time',
 			enabled: consent.state.typing,
-			value: `${summary.typing.wpm} WPM`,
-			baseline: `baseline ${summary.typing.baselineWpm} WPM`
+			value: `${formatNumber(summary.screenTime.hours, 1)} jam`,
+			baseline: `baseline ${formatNumber(summary.screenTime.baselineHours, 1)} jam`
 		},
 		{
 			id: 'err',

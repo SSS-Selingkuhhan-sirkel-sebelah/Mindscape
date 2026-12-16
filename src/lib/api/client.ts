@@ -64,6 +64,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const STATUS_MESSAGES: Record<number, string> = {
+	400: 'Permintaan belum sesuai. Periksa kembali isianmu.',
+	401: 'Sesi kamu sudah berakhir. Silakan masuk kembali.',
+	403: 'Kamu tidak punya akses ke bagian ini.',
+	404: 'Data atau halaman yang diminta tidak ditemukan.',
+	409: 'Data sudah berubah. Muat ulang halaman lalu coba lagi.',
+	422: 'Data yang dikirim belum valid. Periksa kembali isianmu.',
+	429: 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.',
+	500: 'Server Mindscape sedang bermasalah. Coba lagi beberapa saat.',
+	502: 'Layanan Mindscape sedang tidak tersedia. Coba lagi sebentar.',
+	503: 'Layanan sedang sibuk. Coba lagi beberapa saat.',
+	504: 'Server terlalu lama merespons. Coba lagi.'
+};
+
+function friendlyMessage(status: number): string {
+	if (STATUS_MESSAGES[status]) return STATUS_MESSAGES[status];
+	if (status >= 500) return 'Layanan sedang bermasalah. Coba lagi beberapa saat.';
+	return 'Permintaan gagal diproses. Coba lagi.';
+}
+
 function extractErrorPayload(
 	status: number,
 	parsed: unknown
@@ -71,25 +91,23 @@ function extractErrorPayload(
 	if (isRecord(parsed) && isRecord(parsed.error)) {
 		const err = parsed.error;
 		const code = typeof err.code === 'string' && err.code ? err.code : `HTTP_${status}`;
-		const message =
-			typeof err.message === 'string' && err.message
-				? err.message
-				: `Permintaan gagal dengan status ${status}.`;
+		const backendMessage = typeof err.message === 'string' && err.message ? err.message : undefined;
 		const details = isRecord(err.details) ? (err.details as ApiErrorDetails) : undefined;
-		return { code, message, details };
+		return {
+			code,
+			message: status >= 500 || !backendMessage ? friendlyMessage(status) : backendMessage,
+			details
+		};
 	}
 
 	if (isRecord(parsed) && typeof parsed.message === 'string' && parsed.message) {
 		const code = typeof parsed.code === 'string' && parsed.code ? parsed.code : `HTTP_${status}`;
-		return { code, message: parsed.message };
+		return { code, message: status >= 500 ? friendlyMessage(status) : parsed.message };
 	}
 
 	return {
 		code: status === 429 ? 'RATE_LIMITED' : `HTTP_${status}`,
-		message:
-			status === 429
-				? 'Terlalu banyak permintaan dalam satu menit. Tunggu sebentar lalu coba lagi.'
-				: `Permintaan gagal dengan status ${status}.`
+		message: friendlyMessage(status)
 	};
 }
 
@@ -186,6 +204,9 @@ export async function apiRequest<T = unknown>(
 
 	if (!res.ok) {
 		const errInfo = extractErrorPayload(res.status, parsed);
+		if (res.status === 401 && !options.skipAuthRefresh && typeof window !== 'undefined') {
+			window.dispatchEvent(new CustomEvent('mindscape:auth-expired'));
+		}
 		throw new ApiError(res.status, errInfo.code, errInfo.message, errInfo.details);
 	}
 

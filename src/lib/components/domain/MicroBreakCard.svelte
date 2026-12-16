@@ -188,11 +188,11 @@
 	const items = $derived.by<UnifiedItem[]>(() => {
 		if (usingRemote && remoteQuests) {
 			// Deduplikasi quest dari server berdasarkan judul agar tidak muncul ganda di daftar
-			const seen = new Set<string>();
+			const seen: string[] = [];
 			const deduped = remoteQuests.filter((q) => {
 				const norm = q.title.trim().toLowerCase();
-				if (!norm || seen.has(norm)) return false;
-				seen.add(norm);
+				if (!norm || seen.includes(norm)) return false;
+				seen.push(norm);
 				return true;
 			});
 

@@ -25,10 +25,12 @@
 		<div
 			animate:flip={{ duration: motionSafe(DURATION.state) }}
 			transition:fly={{ y: 8, duration: motionSafe(DURATION.drawer) }}
-			class="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-[var(--radius-card)] border p-3 pl-4 {tones[t.tone]}"
+			class="pointer-events-auto flex w-full max-w-[360px] items-start gap-3 rounded-[var(--radius-card)] border p-3 pl-4 {tones[
+				t.tone
+			]}"
 		>
 			<Icon class="mt-0.5 size-5 shrink-0 {iconColor[t.tone]}" aria-hidden="true" />
-			<p class="flex-1 pt-0.5 text-sm">{t.message}</p>
+			<p class="flex-1 pt-0.5 text-[13px] leading-relaxed">{t.message}</p>
 			<button
 				type="button"
 				class="-m-1 inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-ink-2 hover:bg-subtle hover:text-ink"

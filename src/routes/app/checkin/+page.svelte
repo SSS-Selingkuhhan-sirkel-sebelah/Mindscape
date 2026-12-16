@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import {
 		Check,
 		Clock,
@@ -560,7 +561,7 @@
 					safetyStore.setStatus(res.safety);
 					saving = false;
 					toast.push('Kami menyiapkan ruang bantuan tenang untukmu.', 'amber');
-					await goto('/bantuan');
+					await goto(resolve('/bantuan'));
 					return;
 				}
 

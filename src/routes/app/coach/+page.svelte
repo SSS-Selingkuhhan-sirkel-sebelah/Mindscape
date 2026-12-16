@@ -4,13 +4,11 @@
 		Info,
 		ArrowRight,
 		ChevronDown,
-		FileText,
 		ShieldCheck,
 		ShieldAlert,
 		RefreshCw,
 		Lock,
 		Sparkles,
-		CalendarRange,
 		CircleAlert
 	} from '@lucide/svelte';
 	import { page } from '$app/state';
@@ -19,7 +17,6 @@
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
-	import Pill from '#lib/components/ui/Pill.svelte';
 	import ConfidenceBadge from '#lib/components/domain/ConfidenceBadge.svelte';
 	import SuggestionSteps from '#lib/components/domain/SuggestionSteps.svelte';
 	import ChatThread from '#lib/components/domain/ChatThread.svelte';
@@ -346,12 +343,6 @@
 		effectiveDataDays ?? (auth.isPersonalAccount ? 0 : TODAY_SUMMARY.activeDays)
 	);
 
-	function formatDelta(val: number | null, suffix = ''): string {
-		if (val === null) return '';
-		const sign = val > 0 ? '+' : val < 0 ? '−' : '';
-		return `${sign}${formatNumber(Math.abs(val), 1)}${suffix}`;
-	}
-
 	const previewOpeningInsight =
 		'Ritmemu dua hari terakhir terasa lebih padat dari biasanya. Skor stres hari ini sedikit di atas baseline dengan tidur yang lebih singkat — mau kita ringankan beban hari ini pelan-pelan?';
 
@@ -385,6 +376,7 @@
 		networkError = null;
 		authRequired = false;
 		missingConsentSignal = null;
+		if (!silent) loading = true;
 
 		try {
 			const profile = await fetchMe(signal);
@@ -634,9 +626,6 @@
 
 		<div class="flex flex-wrap items-center gap-2 print:hidden">
 			<ConfidenceBadge level={coachConfidenceLevel} days={coachConfidenceDays} />
-			<Button variant="outline" shape="pill" icon={FileText} onclick={() => window.print()}>
-				Cetak PDF
-			</Button>
 		</div>
 	</header>
 
@@ -964,107 +953,6 @@
 						>
 							Jawab
 						</Button>
-					</Card>
-				{/if}
-
-				<!-- Laporan Mingguan Ringkas (GET /reflection/weekly) — khusus untuk Cetak PDF -->
-				{#if weeklyReflection}
-					<Card padding="md" class="hidden space-y-3 rounded-2xl print:block">
-						<div class="flex items-center justify-between gap-2">
-							<div class="flex items-center gap-2">
-								<CalendarRange class="size-4 text-ocean" aria-hidden="true" />
-								<h2 class="text-sm font-semibold text-heading">Laporan mingguan</h2>
-							</div>
-							<Pill tone={weeklyReflection.status === 'siap' ? 'teal' : 'neutral'}>
-								{weeklyReflection.status === 'siap'
-									? '7 hari'
-									: weeklyReflection.status === 'belum_cukup_data'
-										? 'Butuh ≥4 hari'
-										: 'Belum ada data'}
-							</Pill>
-						</div>
-
-						{#if weeklyReflection.summary}
-							<p class="text-xs leading-relaxed text-ink-2">{weeklyReflection.summary}</p>
-						{/if}
-
-						{#if weeklyReflection.status === 'siap'}
-							<div class="grid grid-cols-3 gap-2">
-								<div class="rounded-xl border border-border bg-canvas px-2.5 py-2">
-									<p class="text-[10px] text-ink-3">Stres</p>
-									<p class="font-metric text-sm font-semibold text-heading">
-										{weeklyReflection.stressAvg !== null
-											? formatNumber(weeklyReflection.stressAvg, 0)
-											: '—'}
-									</p>
-									{#if weeklyReflection.stressDelta !== null}
-										<p class="font-metric text-[10px] text-ink-3">
-											{formatDelta(weeklyReflection.stressDelta)}
-										</p>
-									{/if}
-								</div>
-								<div class="rounded-xl border border-border bg-canvas px-2.5 py-2">
-									<p class="text-[10px] text-ink-3">Fokus</p>
-									<p class="font-metric text-sm font-semibold text-ocean">
-										{weeklyReflection.focusAvg !== null
-											? formatNumber(weeklyReflection.focusAvg, 0)
-											: '—'}
-									</p>
-									{#if weeklyReflection.focusDelta !== null}
-										<p class="font-metric text-[10px] text-ink-3">
-											{formatDelta(weeklyReflection.focusDelta)}
-										</p>
-									{/if}
-								</div>
-								<div class="rounded-xl border border-border bg-canvas px-2.5 py-2">
-									<p class="text-[10px] text-ink-3">Tidur</p>
-									<p class="font-metric text-sm font-semibold text-heading">
-										{weeklyReflection.sleepAvg !== null
-											? `${formatNumber(weeklyReflection.sleepAvg, 1)}j`
-											: '—'}
-									</p>
-									{#if weeklyReflection.sleepDelta !== null}
-										<p class="font-metric text-[10px] text-ink-3">
-											{formatDelta(weeklyReflection.sleepDelta, 'j')}
-										</p>
-									{/if}
-								</div>
-							</div>
-
-							{#if weeklyReflection.bestDay || weeklyReflection.hardestDay || weeklyReflection.questCompleted !== null}
-								<div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-3">
-									{#if weeklyReflection.bestDay}
-										<span>
-											Terbaik: <strong class="font-medium text-heading">
-												{weeklyReflection.bestDay}
-											</strong>
-										</span>
-									{/if}
-									{#if weeklyReflection.hardestDay}
-										<span>
-											Terberat: <strong class="font-medium text-heading">
-												{weeklyReflection.hardestDay}
-											</strong>
-										</span>
-									{/if}
-									{#if weeklyReflection.questCompleted !== null}
-										<span>
-											Quest:
-											<strong class="font-metric font-medium text-heading">
-												{weeklyReflection.questCompleted}{weeklyReflection.questTotal !== null
-													? `/${weeklyReflection.questTotal}`
-													: ''}
-											</strong>
-										</span>
-									{/if}
-								</div>
-							{/if}
-						{:else if !weeklyReflection.summary}
-							<p class="text-xs text-ink-3">
-								Laporan mingguan membandingkan 7 hari terakhir dengan 7 hari sebelumnya setelah
-								minimal 4 hari data terkumpul.
-							</p>
-						{/if}
 					</Card>
 				{/if}
 			</aside>

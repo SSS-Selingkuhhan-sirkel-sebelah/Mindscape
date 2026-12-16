@@ -51,6 +51,19 @@ class AuthStore {
 	isResolving = $derived(this.sessionMode === 'resolving');
 
 	#inflightHydrate: Promise<UserProfile | null> | null = null;
+	#listeningExpiry = false;
+
+	init() {
+		if (this.#listeningExpiry || typeof window === 'undefined') return;
+		this.#listeningExpiry = true;
+		window.addEventListener('mindscape:auth-expired', () => {
+			if (!this.isAuthenticated) return;
+			this.user = null;
+			this.demoExpiresAt = null;
+			this.status = 'guest';
+			this.applyIdentity(null);
+		});
+	}
 
 	/** Memulihkan sesi dari cookie (`GET /api/v1/me`, single-flight). */
 	async hydrate(force = false): Promise<UserProfile | null> {

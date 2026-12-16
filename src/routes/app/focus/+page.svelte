@@ -15,6 +15,7 @@
 		Wind
 	} from '@lucide/svelte';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { fade, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
@@ -445,7 +446,7 @@
 		// Deteksi safety deterministik (rule-based) tanpa LLM.
 		const res = checkSafetyText(notes);
 		if (res.triggered) {
-			goto('/bantuan?from=catatan');
+			void goto(resolve('/bantuan?from=catatan'));
 		}
 	}
 
@@ -471,7 +472,7 @@
 			<!-- Kiri: Kembali ke Ringkasan -->
 			<div class="flex items-center justify-start">
 				<a
-					href="/app"
+					href={resolve('/app')}
 					aria-label="Kembali ke Ringkasan"
 					class="inline-flex min-h-10 items-center gap-1.5 rounded-full px-2.5 text-sm font-semibold whitespace-nowrap text-ink-2 transition-colors duration-[var(--dur-state)] hover:bg-canvas hover:text-heading sm:px-3.5"
 				>
@@ -760,7 +761,9 @@
 											<p class="font-metric mt-0.5 text-[11px] text-ink-3">{row.baseline}</p>
 										{:else}
 											<p class="mt-1 text-[11px] leading-snug text-ink-3">
-												Aktifkan di <a href="/app/privasi" class="text-ocean underline">Privasi</a>.
+												Aktifkan di <a href={resolve('/app/privasi')} class="text-ocean underline">
+													Privasi
+												</a>.
 											</p>
 										{/if}
 									</div>
@@ -786,7 +789,7 @@
 									{:else if !hasRequiredIngestConsent}
 										<p class="text-[11px] text-ink-3">
 											Aktifkan ketik, tab, &amp; idle di <a
-												href="/app/privasi"
+												href={resolve('/app/privasi')}
 												class="text-ocean underline"
 											>
 												Privasi

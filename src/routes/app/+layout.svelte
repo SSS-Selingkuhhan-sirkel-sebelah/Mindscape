@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { HeartHandshake, ArrowRight } from '@lucide/svelte';
 	import Sidebar from '#lib/components/layout/Sidebar.svelte';
@@ -26,10 +28,26 @@
 				void workspace.loadCore(auth.user.id);
 				void safetyStore.refresh();
 				void consent.syncFromApi();
+				return;
 			}
+			if (auth.isGuest) redirectToLogin();
 		})();
 		productiveTime.startTracking();
 		return () => productiveTime.stopTracking();
+	});
+
+	let redirecting = false;
+	function redirectToLogin() {
+		if (redirecting) return;
+		redirecting = true;
+		const next = `${page.url.pathname}${page.url.search}`;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(`${resolve('/masuk')}?next=${encodeURIComponent(next)}`);
+	}
+
+	// Sesi bisa berakhir saat halaman sudah terbuka (401 dari API). Jangan biarkan UI akun.
+	$effect(() => {
+		if (auth.isGuest) redirectToLogin();
 	});
 
 	// Focus Room berjalan imersif tanpa sidebar & bottom nav (sesuai design.md bagian 4).

@@ -9,10 +9,11 @@ export interface ToastItem {
 class ToastStore {
 	items = $state<ToastItem[]>([]);
 	#next = 1;
+	#max = 3;
 
 	push(message: string, tone: ToastTone = 'neutral', ms = 4000) {
 		const id = this.#next++;
-		this.items.push({ id, message, tone });
+		this.items = [...this.items.slice(-(this.#max - 1)), { id, message, tone }];
 		if (ms > 0) setTimeout(() => this.dismiss(id), ms);
 		return id;
 	}

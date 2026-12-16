@@ -7,9 +7,9 @@
 		ChevronDown,
 		Inbox,
 		Lock,
-		Printer,
 		RefreshCw
 	} from '@lucide/svelte';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
 	import Eyebrow from '#lib/components/ui/Eyebrow.svelte';
@@ -640,15 +640,6 @@
 					/>
 				</button>
 			{/if}
-			<button
-				type="button"
-				onclick={() => window.print()}
-				aria-label="Cetak ringkasan PDF"
-				title="Cetak ringkasan"
-				class="press inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-ink-2 shadow-soft transition-colors hover:bg-canvas hover:text-heading"
-			>
-				<Printer class="size-4" aria-hidden="true" />
-			</button>
 			<Button href="/app/checkin" variant="outline" shape="pill" class="px-5">
 				Check-in 30 dtk
 			</Button>
@@ -698,7 +689,7 @@
 		</div>
 	{/if}
 
-	{#if isLoading}
+	{#if isLoading || isAwaitingLiveSync}
 		<div class="space-y-6">
 			<Card padding="lg" class="rounded-[20px]">
 				<Skeleton lines={5} label="Memuat insight harian" />
@@ -957,7 +948,7 @@
 													'Angka dibandingkan dengan baseline personalmu sendiri, bukan standar klinis.'}
 											</p>
 											<a
-												href="/app/coach"
+												href={resolve('/app/coach')}
 												class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
 											>
 												Bahas bersama Coach AI
@@ -966,32 +957,6 @@
 										</div>
 									</div>
 								{/if}
-							{:else if isPersonalMode || isDemoMode}
-								<div class="flex flex-col gap-2">
-									<div class="flex items-center justify-between gap-2 text-xs">
-										<span class="font-semibold text-white">
-											{isPersonalMode
-												? 'Progres baseline pribadimu'
-												: 'Memuat sinyal utama Mode Demo…'}
-										</span>
-										<span class="font-metric text-[#99F6E4]">
-											{isPersonalMode ? `${learningDays}/7 hari aktif` : 'Sinkronisasi'}
-										</span>
-									</div>
-									<div class="h-2 w-full overflow-hidden rounded-full bg-white/15">
-										<div
-											class="h-full rounded-full bg-[#2DD4BF] transition-[width] duration-500 ease-out"
-											style="width: {isPersonalMode
-												? Math.max(8, Math.round((learningDays / 7) * 100))
-												: 35}%;"
-										></div>
-									</div>
-									<p class="text-xs leading-relaxed text-on-deep-2">
-										{isPersonalMode
-											? 'Sinyal ketik, pindah tab, tidur, dan check-in hanya dihitung terhadap baseline milikmu sendiri — bukan data demo.'
-											: 'Mengambil skor stres, fokus, dan faktor pendorong dari server Mindscape.'}
-									</p>
-								</div>
 							{:else}
 								<button
 									type="button"
@@ -1000,7 +965,9 @@
 									aria-controls="sinyal-detail-panel"
 									class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
 								>
-									<span class="text-xs font-semibold text-white">Kenapa saya bilang ini?</span>
+									<span class="text-xs font-semibold text-white">
+										{isPersonalMode ? 'Pratinjau · ' : ''}Kenapa saya bilang ini?
+									</span>
 									<span
 										class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
 									>
@@ -1114,7 +1081,7 @@
 										>
 											<p class="leading-relaxed">{tabFactor.note}</p>
 											<a
-												href={TODAY_SUMMARY.insight.actionHref}
+												href={resolve(TODAY_SUMMARY.insight.actionHref)}
 												class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
 											>
 												{TODAY_SUMMARY.insight.actionLabel}
@@ -1267,7 +1234,7 @@
 					</div>
 
 					<a
-						href="/app/focus-dna"
+						href={resolve('/app/focus-dna')}
 						aria-label="Buka halaman Focus DNA — Jam emas {goldenWindowDisplay}, jam lesu {slumpWindowDisplay}"
 						class="group flex flex-col gap-1.5 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ocean"
 					>
@@ -1297,7 +1264,7 @@
 
 					<div class="grid grid-cols-2 gap-2.5">
 						<a
-							href="/app/focus-dna"
+							href={resolve('/app/focus-dna')}
 							class="flex flex-col gap-0.5 rounded-xl border border-teal/40 bg-teal-subtle px-3 py-2 transition-colors duration-[var(--dur-state)] hover:border-teal"
 						>
 							<span class="inline-flex items-center gap-1.5 text-xs font-medium text-teal">
@@ -1311,7 +1278,7 @@
 							</span>
 						</a>
 						<a
-							href="/app/focus-dna"
+							href={resolve('/app/focus-dna')}
 							class="flex flex-col gap-0.5 rounded-xl border border-amber/50 bg-amber-tint px-3 py-2 transition-colors duration-[var(--dur-state)] hover:border-amber"
 						>
 							<span class="text-xs font-medium text-amber-ink">Jam lesu</span>
@@ -1355,7 +1322,7 @@
 							Lihat Prediksi
 						</Button>
 						<Button
-							href="/app/coach"
+							href={resolve('/app/coach')}
 							variant="secondary"
 							shape="pill"
 							icon={ArrowRight}

@@ -20,7 +20,9 @@
 	const cfg = $derived(map[level]);
 </script>
 
-<Pill tone={cfg.tone} icon={level === 'tinggi' ? ShieldCheck : Info} class={className}>
-	<span>{cfg.label}</span>
-	<span class="font-metric opacity-80">({days} hari)</span>
-</Pill>
+{#if level !== 'rendah'}
+	<Pill tone={cfg.tone} icon={level === 'tinggi' ? ShieldCheck : Info} class={className}>
+		<span>{cfg.label}</span>
+		<span class="font-metric opacity-80">({days} hari)</span>
+	</Pill>
+{/if}

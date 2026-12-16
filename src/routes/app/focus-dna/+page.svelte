@@ -1,16 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import {
-		Sprout,
-		Check,
-		ArrowRight,
-		CalendarCheck2,
-		Laptop,
-		Lock,
-		RefreshCw
-	} from '@lucide/svelte';
+	import { Check, CalendarCheck2, Laptop, Lock, RefreshCw } from '@lucide/svelte';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Card from '#lib/components/ui/Card.svelte';
+	import Skeleton from '#lib/components/ui/Skeleton.svelte';
+	import DataProgressChip from '#lib/components/ui/DataProgressChip.svelte';
 	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -63,6 +58,7 @@
 		completedSessions: 0
 	}));
 
+	let loading = $state(true);
 	let localFocusDna = $state<FocusDnaResponse | null>(null);
 	let consentBlockedSignal = $state<string | null>(null);
 	let loadError = $state<string | null>(null);
@@ -106,33 +102,32 @@
 
 	async function loadFocusDnaData() {
 		if (!auth.isAuthenticated) return;
+		loading = true;
 		consentBlockedSignal = null;
 		loadError = null;
-		try {
-			const [dnaResult] = await Promise.allSettled([
-				fetchFocusDna(),
-				productiveTime.refreshRemoteSummary(7)
-			]);
+		const [dnaResult] = await Promise.allSettled([
+			fetchFocusDna(),
+			productiveTime.refreshRemoteSummary(7)
+		]);
 
-			if (dnaResult.status === 'fulfilled') {
-				localFocusDna = dnaResult.value;
-				workspace.focusDna = dnaResult.value;
+		if (dnaResult.status === 'fulfilled') {
+			localFocusDna = dnaResult.value;
+			workspace.focusDna = dnaResult.value;
+		} else {
+			const err: unknown = dnaResult.reason;
+			if (isApiError(err) && err.status === 403 && err.code === 'CONSENT_REQUIRED') {
+				consentBlockedSignal =
+					typeof err.details?.signal === 'string' && err.details.signal
+						? err.details.signal
+						: 'typing_dynamics';
+				localFocusDna = null;
 			} else {
-				const err = dnaResult.reason;
-				if (isApiError(err) && err.status === 403 && err.code === 'CONSENT_REQUIRED') {
-					consentBlockedSignal =
-						typeof err.details?.signal === 'string' && err.details.signal
-							? err.details.signal
-							: 'typing_dynamics';
-					localFocusDna = null;
-				} else {
-					loadError = isApiError(err)
-						? err.message
-						: 'Gagal memuat Focus DNA dari server. Coba lagi sebentar.';
-				}
+				loadError = isApiError(err)
+					? err.message
+					: 'Gagal memuat Focus DNA dari server. Coba lagi sebentar.';
 			}
-		} finally {
 		}
+		loading = false;
 	}
 
 	onMount(() => {
@@ -140,6 +135,8 @@
 			await auth.hydrate();
 			if (auth.isAuthenticated) {
 				await loadFocusDnaData();
+			} else {
+				loading = false;
 			}
 		})();
 	});
@@ -157,6 +154,8 @@
 			(isPersonal && (focusDna?.status !== 'siap' || (focusDna?.active_days ?? 0) < 5)) ||
 			(!auth.isAuthenticated && baselineStatus.activeDays < 5)
 	);
+	const isFocusPreview = $derived(isPersonal && isUnder5Days);
+	const canUseDemoVisuals = $derived(canUseDemo || isFocusPreview);
 
 	const activeDaysCount = $derived.by(() => {
 		if (qaState === 'learning') return Math.min(baselineStatus.activeDays, 3);
@@ -167,16 +166,6 @@
 
 	const minActiveDays = $derived(
 		auth.isAuthenticated && focusDna ? Math.max(1, focusDna.min_active_days || 5) : 5
-	);
-
-	const daysNeeded = $derived(
-		auth.isAuthenticated && focusDna
-			? Math.max(0, focusDna.days_needed)
-			: Math.max(0, minActiveDays - activeDaysCount)
-	);
-
-	const learningProgressPct = $derived(
-		Math.min(100, Math.max(0, Math.round((activeDaysCount / Math.max(1, minActiveDays)) * 100)))
 	);
 
 	const confidenceLevel = $derived.by<ConfidenceLevel>(() => {
@@ -215,19 +204,19 @@
 	const goldenWindowLabel = $derived(
 		formatHourList(focusDna?.golden_hours) ??
 			remoteRhythm?.productive_window?.label ??
-			(canUseDemo ? TODAY_SUMMARY.goldenWindow : '—')
+			(canUseDemoVisuals ? TODAY_SUMMARY.goldenWindow : '—')
 	);
 
 	const sluggishWindowLabel = $derived(
 		formatHourList(focusDna?.sluggish_hours) ??
 			remoteRhythm?.distraction_window?.label ??
-			(canUseDemo ? TODAY_SUMMARY.slumpWindow : '—')
+			(canUseDemoVisuals ? TODAY_SUMMARY.slumpWindow : '—')
 	);
 
 	const optimalFocusMinutes = $derived(
 		focusDna && focusDna.optimal_focus_minutes > 0
 			? Math.round(focusDna.optimal_focus_minutes)
-			: canUseDemo
+			: canUseDemoVisuals
 				? TODAY_SUMMARY.optimalDurationMin
 				: 0
 	);
@@ -248,7 +237,7 @@
 	const displayedHours = $derived(
 		rhythmMode === 'live'
 			? productiveTime.todayHourlyBlocks
-			: (remoteRhythmBlocks ?? (canUseDemo ? FOCUS_DNA_HOURS : EMPTY_HOURS))
+			: (remoteRhythmBlocks ?? (canUseDemoVisuals ? FOCUS_DNA_HOURS : EMPTY_HOURS))
 	);
 
 	const defaultRhythmHour = $derived.by(() => {
@@ -267,7 +256,7 @@
 				note: b.reason
 			}));
 		}
-		if (isPersonal) return [];
+		if (isPersonal && !isFocusPreview) return [];
 		const fallback = isUnder5Days ? DEFAULT_SCHEDULE_UNDER_5_DAYS : FOCUS_DNA_SCHEDULE;
 		return fallback.map((s) => ({
 			time: s.time,
@@ -280,7 +269,7 @@
 	const scheduleNote = $derived(
 		auth.isAuthenticated && focusDna?.schedule?.note
 			? focusDna.schedule.note
-			: isPersonal
+			: isPersonal && !isFocusPreview
 				? 'Jadwal personal belum tersedia. Teruskan sesi Focus Room agar pola ritmemu terbentuk.'
 				: isUnder5Days
 					? 'Panduan ritme umum sambil menunggu 5 hari data Focus DNA pribadimu.'
@@ -337,14 +326,14 @@
 	<!-- Switcher Analitik di mobile (bottom nav menggabungkan Focus DNA & Prediksi) -->
 	<div class="grid grid-cols-2 gap-1 rounded-full border border-border bg-subtle p-1 sm:hidden">
 		<a
-			href="/app/focus-dna"
+			href={resolve('/app/focus-dna')}
 			aria-current="page"
 			class="flex min-h-10 items-center justify-center rounded-full bg-surface text-sm font-semibold text-heading shadow-soft"
 		>
 			Focus DNA
 		</a>
 		<a
-			href="/app/prediksi"
+			href={resolve('/app/prediksi')}
 			class="flex min-h-10 items-center justify-center rounded-full text-sm font-semibold text-ink-2 hover:text-ink"
 		>
 			Prediksi 7 Hari
@@ -365,7 +354,18 @@
 			</p>
 		</div>
 
-		<ConfidenceBadge level={confidenceLevel} days={activeDaysCount} />
+		<div class="flex flex-wrap items-center gap-2">
+			{#if !loading && (isFocusPreview || isLiveCollectingDna)}
+				<DataProgressChip
+					current={activeDaysCount}
+					target={minActiveDays}
+					ctaHref={resolve('/app/focus')}
+					ctaLabel="Mulai Focus Room"
+					detail={`Sesi Focus Room 25 menit. Ritme personal aktif setelah ${minActiveDays} hari data terkumpul.`}
+				/>
+			{/if}
+			<ConfidenceBadge level={confidenceLevel} days={activeDaysCount} />
+		</div>
 	</header>
 
 	{#if consentBlockedSignal}
@@ -402,21 +402,6 @@
 				</Button>
 			</div>
 		</div>
-	{:else if isLiveCollectingDna}
-		<div
-			role="status"
-			class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ocean/30 bg-subtle/80 px-4 py-3"
-		>
-			<p class="text-xs leading-relaxed text-ink-2 sm:text-[13px]">
-				<strong class="font-semibold text-heading">
-					Focus DNA sedang dipelajari ({activeDaysCount}/{minActiveDays} hari aktif).
-				</strong>
-				Tampilan di bawah memakai pratinjau ritme sambil menunggu data sesi Focus Room milikmu.
-			</p>
-			<Button href="/app/focus" variant="deep" shape="pill" size="md" class="px-4 text-xs">
-				Mulai Focus Room
-			</Button>
-		</div>
 	{/if}
 
 	{#if loadError}
@@ -432,43 +417,10 @@
 		</Card>
 	{/if}
 
-	{#if isUnder5Days}
+	{#if loading}
 		<div use:reveal>
-			<Card tone="subtle" padding="lg" class="space-y-4 rounded-[20px]">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<Pill tone="ocean" icon={Sprout}>
-						{focusDna?.status === 'belum_ada_data'
-							? 'Belum ada data sesi fokus'
-							: `Data aktif kurang dari ${minActiveDays} hari`}
-					</Pill>
-					<span class="font-metric text-xs text-ink-2">
-						{activeDaysCount} / {minActiveDays} hari aktif{daysNeeded > 0
-							? ` · butuh ${daysNeeded} hari lagi`
-							: ''}
-					</span>
-				</div>
-				<h2 class="font-display text-headline-md font-medium text-heading">
-					Focus DNA sedang mempelajari ritme harianmu
-				</h2>
-				<p class="max-w-2xl text-sm leading-relaxed text-ink-2">
-					Focus DNA membutuhkan minimal <strong class="font-metric text-heading">
-						{minActiveDays} hari aktif
-					</strong>
-					untuk menemukan Jam Emas dan Jam Lesu personalmu{daysNeeded > 0
-						? ` (${daysNeeded} hari aktif lagi)`
-						: ''}. Sementara itu, kamu bisa memakai panduan jadwal awal di bawah ini.
-				</p>
-				<div class="h-2 w-full max-w-md overflow-hidden rounded-full bg-border">
-					<div
-						class="h-full rounded-full bg-ocean transition-all duration-500"
-						style="width: {learningProgressPct}%"
-					></div>
-				</div>
-				<div class="pt-1">
-					<Button href="/app/focus" variant="deep" shape="pill" icon={ArrowRight}>
-						Mulai sesi Focus Room
-					</Button>
-				</div>
+			<Card padding="lg" class="rounded-2xl">
+				<Skeleton lines={8} label="Memuat data" />
 			</Card>
 		</div>
 	{:else}

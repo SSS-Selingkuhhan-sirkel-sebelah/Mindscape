@@ -13,40 +13,44 @@ export const CONSENT_ITEMS: ConsentMeta[] = [
 	{
 		key: 'typing',
 		apiSignal: 'typing_dynamics',
-		label: 'Dinamika ketik & jeda',
-		description: 'Menghitung kecepatan ketik (WPM), rasio koreksi, dan median jeda per 5 menit di Focus Room.',
-		collected: 'Angka WPM, rasio koreksi, durasi jeda (ms)',
+		label: 'Ritme mengetik & jeda',
+		description:
+			'Menghitung pola kecepatan dan jeda saat kamu menulis di Focus Room, tanpa menyimpan isi ketikan.',
+		collected: 'Ritme ketik dan durasi jeda',
 		neverCollected: 'Huruf, kata, kalimat, atau isi catatan yang kamu ketik'
 	},
 	{
 		key: 'tabSwitch',
 		apiSignal: 'tab_activity',
-		label: 'Frekuensi pindah tab & waktu aktif',
-		description: 'Menghitung berapa kali tab ditinggalkan dan durasi sesi aktif tanpa mencatat tujuan situs.',
-		collected: 'Jumlah pindah tab & durasi sesi aktif',
+		label: 'Aktivitas pindah tab',
+		description: 'Menghitung berapa kali kamu berpindah tab dan berapa lama sesi tetap aktif.',
+		collected: 'Jumlah pindah tab dan durasi sesi aktif',
 		neverCollected: 'URL, judul halaman, atau nama situs yang kamu buka'
 	},
 	{
 		key: 'idle',
 		apiSignal: 'idle_activity',
-		label: 'Proporsi waktu idle',
-		description: 'Mengukur porsi waktu tanpa interaksi selama sesi fokus untuk membedakan jeda istirahat dan kelelahan.',
-		collected: 'Persentase waktu tanpa input',
+		label: 'Waktu tanpa interaksi',
+		description:
+			'Mengukur jeda tanpa aktivitas selama sesi fokus untuk membedakan istirahat dan kelelahan.',
+		collected: 'Durasi waktu tanpa input',
 		neverCollected: 'Tangkapan layar, kamera, atau mikrofon'
 	},
 	{
 		key: 'scroll',
 		apiSignal: 'scroll_activity',
-		label: 'Kecepatan gulir (scroll)',
-		description: 'Opsional — mencatat kecepatan rata-rata gulir di Focus Room sebagai sinyal tambahan ritme baca.',
-		collected: 'Angka kecepatan gulir rata-rata',
+		label: 'Pola gulir halaman',
+		description:
+			'Opsional — membaca ritme gulir saat kamu bekerja sebagai sinyal tambahan aktivitas.',
+		collected: 'Kecepatan gulir rata-rata',
 		neverCollected: 'Konten halaman atau posisi teks yang dibaca'
 	},
 	{
 		key: 'checkin',
 		apiSignal: 'checkin_data',
 		label: 'Check-in harian',
-		description: 'Menyimpan skala mood, energi, stres subjektif, jam tidur, dan tag konteks yang kamu isi secara sadar.',
+		description:
+			'Menyimpan skala mood, energi, stres subjektif, jam tidur, dan tag konteks yang kamu isi secara sadar.',
 		collected: 'Skor 1–5, durasi tidur, dan tag pilihan',
 		neverCollected: 'Data lokasi atau kontak pribadi'
 	},
@@ -54,7 +58,8 @@ export const CONSENT_ITEMS: ConsentMeta[] = [
 		key: 'coachLlm',
 		apiSignal: 'coach_llm',
 		label: 'Ringkasan angka untuk Coach AI',
-		description: 'Mengizinkan ringkasan angka agregat (dan pesan yang kamu kirim di chat) diproses oleh Coach AI.',
+		description:
+			'Mengizinkan ringkasan angka agregat (dan pesan yang kamu kirim di chat) diproses oleh Coach AI.',
 		collected: 'Skor stres/fokus, deviasi baseline, dan pesan chat refleksi',
 		neverCollected: 'Nama, email, catatan Focus Room, atau data mentah'
 	}
@@ -72,30 +77,222 @@ export interface HourBlock {
 
 // 24 jam ritme fokus deterministik untuk persona Rani (jam produktif 09:00-11:30, jam lesu 14:00-15:30).
 export const FOCUS_DNA_HOURS: HourBlock[] = [
-	{ hour: 0, label: '00', score: 15, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
-	{ hour: 1, label: '01', score: 12, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
-	{ hour: 2, label: '02', score: 10, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
-	{ hour: 3, label: '03', score: 10, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
-	{ hour: 4, label: '04', score: 14, zone: 'istirahat', activeSeconds: 0, tabSwitches: 0, completedSessions: 0 },
-	{ hour: 5, label: '05', score: 28, zone: 'istirahat', activeSeconds: 420, tabSwitches: 1, completedSessions: 0 },
-	{ hour: 6, label: '06', score: 45, zone: 'stabil', activeSeconds: 1080, tabSwitches: 2, completedSessions: 0 },
-	{ hour: 7, label: '07', score: 62, zone: 'stabil', activeSeconds: 1620, tabSwitches: 1, completedSessions: 0 },
-	{ hour: 8, label: '08', score: 74, zone: 'stabil', activeSeconds: 2100, tabSwitches: 1, completedSessions: 1 },
-	{ hour: 9, label: '09', score: 88, zone: 'emas', activeSeconds: 2520, tabSwitches: 1, completedSessions: 1 },
-	{ hour: 10, label: '10', score: 92, zone: 'emas', activeSeconds: 2640, tabSwitches: 0, completedSessions: 1 },
-	{ hour: 11, label: '11', score: 85, zone: 'emas', activeSeconds: 2400, tabSwitches: 1, completedSessions: 1 },
-	{ hour: 12, label: '12', score: 58, zone: 'stabil', activeSeconds: 1320, tabSwitches: 2, completedSessions: 0 },
-	{ hour: 13, label: '13', score: 48, zone: 'stabil', activeSeconds: 1140, tabSwitches: 3, completedSessions: 0 },
-	{ hour: 14, label: '14', score: 34, zone: 'lesu', activeSeconds: 960, tabSwitches: 5, completedSessions: 0 },
-	{ hour: 15, label: '15', score: 38, zone: 'lesu', activeSeconds: 1080, tabSwitches: 4, completedSessions: 0 },
-	{ hour: 16, label: '16', score: 64, zone: 'stabil', activeSeconds: 1800, tabSwitches: 2, completedSessions: 1 },
-	{ hour: 17, label: '17', score: 66, zone: 'stabil', activeSeconds: 1920, tabSwitches: 1, completedSessions: 0 },
-	{ hour: 18, label: '18', score: 52, zone: 'stabil', activeSeconds: 1200, tabSwitches: 2, completedSessions: 0 },
-	{ hour: 19, label: '19', score: 68, zone: 'stabil', activeSeconds: 1980, tabSwitches: 1, completedSessions: 1 },
-	{ hour: 20, label: '20', score: 72, zone: 'stabil', activeSeconds: 2160, tabSwitches: 1, completedSessions: 1 },
-	{ hour: 21, label: '21', score: 56, zone: 'stabil', activeSeconds: 1440, tabSwitches: 2, completedSessions: 0 },
-	{ hour: 22, label: '22', score: 35, zone: 'istirahat', activeSeconds: 600, tabSwitches: 3, completedSessions: 0 },
-	{ hour: 23, label: '23', score: 22, zone: 'istirahat', activeSeconds: 300, tabSwitches: 2, completedSessions: 0 }
+	{
+		hour: 0,
+		label: '00',
+		score: 15,
+		zone: 'istirahat',
+		activeSeconds: 0,
+		tabSwitches: 0,
+		completedSessions: 0
+	},
+	{
+		hour: 1,
+		label: '01',
+		score: 12,
+		zone: 'istirahat',
+		activeSeconds: 0,
+		tabSwitches: 0,
+		completedSessions: 0
+	},
+	{
+		hour: 2,
+		label: '02',
+		score: 10,
+		zone: 'istirahat',
+		activeSeconds: 0,
+		tabSwitches: 0,
+		completedSessions: 0
+	},
+	{
+		hour: 3,
+		label: '03',
+		score: 10,
+		zone: 'istirahat',
+		activeSeconds: 0,
+		tabSwitches: 0,
+		completedSessions: 0
+	},
+	{
+		hour: 4,
+		label: '04',
+		score: 14,
+		zone: 'istirahat',
+		activeSeconds: 0,
+		tabSwitches: 0,
+		completedSessions: 0
+	},
+	{
+		hour: 5,
+		label: '05',
+		score: 28,
+		zone: 'istirahat',
+		activeSeconds: 420,
+		tabSwitches: 1,
+		completedSessions: 0
+	},
+	{
+		hour: 6,
+		label: '06',
+		score: 45,
+		zone: 'stabil',
+		activeSeconds: 1080,
+		tabSwitches: 2,
+		completedSessions: 0
+	},
+	{
+		hour: 7,
+		label: '07',
+		score: 62,
+		zone: 'stabil',
+		activeSeconds: 1620,
+		tabSwitches: 1,
+		completedSessions: 0
+	},
+	{
+		hour: 8,
+		label: '08',
+		score: 74,
+		zone: 'stabil',
+		activeSeconds: 2100,
+		tabSwitches: 1,
+		completedSessions: 1
+	},
+	{
+		hour: 9,
+		label: '09',
+		score: 88,
+		zone: 'emas',
+		activeSeconds: 2520,
+		tabSwitches: 1,
+		completedSessions: 1
+	},
+	{
+		hour: 10,
+		label: '10',
+		score: 92,
+		zone: 'emas',
+		activeSeconds: 2640,
+		tabSwitches: 0,
+		completedSessions: 1
+	},
+	{
+		hour: 11,
+		label: '11',
+		score: 85,
+		zone: 'emas',
+		activeSeconds: 2400,
+		tabSwitches: 1,
+		completedSessions: 1
+	},
+	{
+		hour: 12,
+		label: '12',
+		score: 58,
+		zone: 'stabil',
+		activeSeconds: 1320,
+		tabSwitches: 2,
+		completedSessions: 0
+	},
+	{
+		hour: 13,
+		label: '13',
+		score: 48,
+		zone: 'stabil',
+		activeSeconds: 1140,
+		tabSwitches: 3,
+		completedSessions: 0
+	},
+	{
+		hour: 14,
+		label: '14',
+		score: 34,
+		zone: 'lesu',
+		activeSeconds: 960,
+		tabSwitches: 5,
+		completedSessions: 0
+	},
+	{
+		hour: 15,
+		label: '15',
+		score: 38,
+		zone: 'lesu',
+		activeSeconds: 1080,
+		tabSwitches: 4,
+		completedSessions: 0
+	},
+	{
+		hour: 16,
+		label: '16',
+		score: 64,
+		zone: 'stabil',
+		activeSeconds: 1800,
+		tabSwitches: 2,
+		completedSessions: 1
+	},
+	{
+		hour: 17,
+		label: '17',
+		score: 66,
+		zone: 'stabil',
+		activeSeconds: 1920,
+		tabSwitches: 1,
+		completedSessions: 0
+	},
+	{
+		hour: 18,
+		label: '18',
+		score: 52,
+		zone: 'stabil',
+		activeSeconds: 1200,
+		tabSwitches: 2,
+		completedSessions: 0
+	},
+	{
+		hour: 19,
+		label: '19',
+		score: 68,
+		zone: 'stabil',
+		activeSeconds: 1980,
+		tabSwitches: 1,
+		completedSessions: 1
+	},
+	{
+		hour: 20,
+		label: '20',
+		score: 72,
+		zone: 'stabil',
+		activeSeconds: 2160,
+		tabSwitches: 1,
+		completedSessions: 1
+	},
+	{
+		hour: 21,
+		label: '21',
+		score: 56,
+		zone: 'stabil',
+		activeSeconds: 1440,
+		tabSwitches: 2,
+		completedSessions: 0
+	},
+	{
+		hour: 22,
+		label: '22',
+		score: 35,
+		zone: 'istirahat',
+		activeSeconds: 600,
+		tabSwitches: 3,
+		completedSessions: 0
+	},
+	{
+		hour: 23,
+		label: '23',
+		score: 22,
+		zone: 'istirahat',
+		activeSeconds: 300,
+		tabSwitches: 2,
+		completedSessions: 0
+	}
 ];
 
 export interface ScheduleSlot {
@@ -177,7 +374,8 @@ export const COACH_DATA = {
 			id: 's-1',
 			title: 'Ambil jeda layar 10 menit sebelum blok kerja berikutnya',
 			duration: '10 mnt',
-			reason: 'Pindah tab naik ke 12 kali per 5 menit (baseline 5) dan screen time mencapai 8,2 jam.'
+			reason:
+				'Pindah tab naik ke 12 kali per 5 menit (baseline 5) dan screen time mencapai 8,2 jam.'
 		},
 		{
 			id: 's-2',
@@ -189,7 +387,8 @@ export const COACH_DATA = {
 			id: 's-3',
 			title: 'Targetkan tidur lebih awal malam ini menuju 7,0 jam',
 			duration: 'Malam ini',
-			reason: 'Tidur 5,5 jam selama 3 malam berturut-turut menjadi pendorong utama risiko burnout 64%.'
+			reason:
+				'Tidur 5,5 jam selama 3 malam berturut-turut menjadi pendorong utama risiko burnout 64%.'
 		}
 	] satisfies CoachSuggestion[],
 	payloadReadByCoach: {
@@ -219,7 +418,7 @@ export const COACH_DATA = {
 
 export const PRIVACY_MATRIX = {
 	collected: [
-		'Durasi screen time harian, rasio koreksi, dan median jeda per 5 menit di Focus Room',
+		'Ritme mengetik, jeda, dan durasi layar saat berada di Focus Room',
 		'Jumlah perpindahan tab dan proporsi waktu idle (hanya angka agregat)',
 		'Isian check-in harian (mood, energi, stres 1–5, jam tidur, tag opsional)',
 		'Ringkasan angka harian untuk membentuk baseline personal dan Focus DNA'

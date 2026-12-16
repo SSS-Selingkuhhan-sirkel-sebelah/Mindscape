@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Sprout, ArrowRight, Check, Lock, RefreshCw } from '@lucide/svelte';
+	import { Check, Lock, RefreshCw } from '@lucide/svelte';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Card from '#lib/components/ui/Card.svelte';
+	import Skeleton from '#lib/components/ui/Skeleton.svelte';
+	import DataProgressChip from '#lib/components/ui/DataProgressChip.svelte';
 	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
 	import Eyebrow from '#lib/components/ui/Eyebrow.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
@@ -45,6 +48,7 @@
 	const isPersonal = $derived(auth.isPersonalAccount);
 	const canUseDemo = $derived(demoDataAllowed(auth.sessionMode));
 
+	let loading = $state(true);
 	let localForecast = $state<ApiForecastResponse | null>(null);
 	let localDashboard = $state<DashboardTodayResponse | null>(null);
 	let consentBlockedSignal = $state<string | null>(null);
@@ -75,38 +79,37 @@
 
 	async function loadForecastData() {
 		if (!auth.isAuthenticated) return;
+		loading = true;
 		consentBlockedSignal = null;
 		loadError = null;
-		try {
-			const [forecastRes, dashRes] = await Promise.allSettled([
-				fetchBurnoutForecast(),
-				fetchDashboardToday()
-			]);
+		const [forecastRes, dashRes] = await Promise.allSettled([
+			fetchBurnoutForecast(),
+			fetchDashboardToday()
+		]);
 
-			if (dashRes.status === 'fulfilled') {
-				localDashboard = dashRes.value;
-				workspace.dashboard = dashRes.value;
-			}
-
-			if (forecastRes.status === 'fulfilled') {
-				localForecast = forecastRes.value;
-				workspace.forecast = forecastRes.value;
-			} else {
-				const err = forecastRes.reason;
-				if (isApiError(err) && err.status === 403 && err.code === 'CONSENT_REQUIRED') {
-					consentBlockedSignal =
-						typeof err.details?.signal === 'string' && err.details.signal
-							? err.details.signal
-							: 'typing_dynamics';
-					localForecast = null;
-				} else {
-					loadError = isApiError(err)
-						? err.message
-						: 'Gagal memuat prediksi 7 hari dari server. Coba lagi sebentar.';
-				}
-			}
-		} finally {
+		if (dashRes.status === 'fulfilled') {
+			localDashboard = dashRes.value;
+			workspace.dashboard = dashRes.value;
 		}
+
+		if (forecastRes.status === 'fulfilled') {
+			localForecast = forecastRes.value;
+			workspace.forecast = forecastRes.value;
+		} else {
+			const err: unknown = forecastRes.reason;
+			if (isApiError(err) && err.status === 403 && err.code === 'CONSENT_REQUIRED') {
+				consentBlockedSignal =
+					typeof err.details?.signal === 'string' && err.details.signal
+						? err.details.signal
+						: 'typing_dynamics';
+				localForecast = null;
+			} else {
+				loadError = isApiError(err)
+					? err.message
+					: 'Gagal memuat prediksi 7 hari dari server. Coba lagi sebentar.';
+			}
+		}
+		loading = false;
 	}
 
 	onMount(() => {
@@ -114,6 +117,8 @@
 			await auth.hydrate();
 			if (auth.isAuthenticated) {
 				await loadForecastData();
+			} else {
+				loading = false;
 			}
 		})();
 	});
@@ -134,6 +139,8 @@
 			(isPersonal && (!isLiveMode || (forecast?.data_days ?? 0) < 14)) ||
 			(!auth.isAuthenticated && baselineStatus.activeDays < 14)
 	);
+	const isPredictionPreview = $derived(isPersonal && isUnder14Days);
+	const canUseDemoVisuals = $derived(canUseDemo || isPredictionPreview);
 
 	const dataDaysCount = $derived.by(() => {
 		if (qaState === 'learning') return Math.min(baselineStatus.activeDays, 6);
@@ -151,10 +158,6 @@
 
 	const targetDaysCount = $derived(Math.max(14, dataDaysCount + daysNeededCount));
 
-	const learningProgressPct = $derived(
-		Math.min(100, Math.max(0, Math.round((dataDaysCount / Math.max(1, targetDaysCount)) * 100)))
-	);
-
 	const confidenceLevel = $derived.by<ConfidenceLevel>(() => {
 		if (isUnder14Days) return 'rendah';
 		if (isLiveMode && forecast) {
@@ -170,28 +173,28 @@
 			const ratio = forecast.summary.peak_risk ?? forecast.summary.average_risk ?? 0;
 			return Math.max(0, Math.min(100, Math.round(ratio * 100)));
 		}
-		return canUseDemo ? FORECAST_DATA.riskPct : 0;
+		return canUseDemoVisuals ? FORECAST_DATA.riskPct : 0;
 	});
 
 	const avgRiskPct = $derived.by(() => {
 		if (isLiveMode && forecast?.summary) {
 			return Math.max(0, Math.min(100, Math.round((forecast.summary.average_risk ?? 0) * 100)));
 		}
-		return canUseDemo ? FORECAST_DATA.riskPct : 0;
+		return canUseDemoVisuals ? FORECAST_DATA.riskPct : 0;
 	});
 
 	const peakDateLabel = $derived.by(() => {
 		if (isLiveMode && forecast?.summary?.peak_date) {
 			return formatShortDate(forecast.summary.peak_date);
 		}
-		return canUseDemo ? FORECAST_DATA.peakDayLabel : '—';
+		return canUseDemoVisuals ? FORECAST_DATA.peakDayLabel : '—';
 	});
 
 	const peakDateLongLabel = $derived.by(() => {
 		if (isLiveMode && forecast?.summary?.peak_date) {
 			return formatIndonesianDate(forecast.summary.peak_date);
 		}
-		return canUseDemo ? FORECAST_DATA.peakDayLabel : '—';
+		return canUseDemoVisuals ? FORECAST_DATA.peakDayLabel : '—';
 	});
 
 	const directionLabel = $derived.by(() => {
@@ -218,7 +221,7 @@
 
 	const chartPoints = $derived.by<ForecastPoint[]>(() => {
 		if (!isLiveMode || !forecast || forecast.status !== 'siap') {
-			return canUseDemo ? FORECAST_DATA.points : [];
+			return canUseDemoVisuals ? FORECAST_DATA.points : [];
 		}
 
 		const forecastPoints: ForecastPoint[] = (forecast.forecast ?? []).map((f) => ({
@@ -315,7 +318,7 @@
 			});
 		}
 
-		if (!canUseDemo) return [];
+		if (!canUseDemoVisuals) return [];
 
 		return FORECAST_DATA.drivers.map((item, idx) => ({
 			id: item.id,
@@ -345,13 +348,13 @@
 	<!-- Switcher Analitik di mobile -->
 	<div class="grid grid-cols-2 gap-1 rounded-full border border-border bg-subtle p-1 sm:hidden">
 		<a
-			href="/app/focus-dna"
+			href={resolve('/app/focus-dna')}
 			class="flex min-h-10 items-center justify-center rounded-full text-sm font-semibold text-ink-2 hover:text-ink"
 		>
 			Focus DNA
 		</a>
 		<a
-			href="/app/prediksi"
+			href={resolve('/app/prediksi')}
 			aria-current="page"
 			class="flex min-h-10 items-center justify-center rounded-full bg-surface text-sm font-semibold text-heading shadow-soft"
 		>
@@ -372,7 +375,16 @@
 				menyesuaikan ritme lebih awal.
 			</p>
 		</div>
-		<ConfidenceBadge level={confidenceLevel} days={dataDaysCount} />
+		<div class="flex flex-wrap items-center gap-2">
+			{#if !loading && (isPredictionPreview || isLiveCollectingForecast)}
+				<DataProgressChip
+					current={dataDaysCount}
+					target={targetDaysCount}
+					ctaHref={resolve('/app/checkin')}
+				/>
+			{/if}
+			<ConfidenceBadge level={confidenceLevel} days={dataDaysCount} />
+		</div>
 	</header>
 
 	{#if consentBlockedSignal}
@@ -409,23 +421,6 @@
 				</Button>
 			</div>
 		</div>
-	{:else if isLiveCollectingForecast}
-		<div
-			role="status"
-			class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ocean/30 bg-subtle/80 px-4 py-3"
-		>
-			<p class="text-xs leading-relaxed text-ink-2 sm:text-[13px]">
-				<strong class="font-semibold text-heading">
-					Data prediksi sedang dikumpulkan ({forecast?.data_days ?? 0}/{targetDaysCount} hari).
-				</strong>
-				{isPersonal
-					? 'Teruskan check-in singkat setiap hari agar proyeksi personal bisa dihitung.'
-					: 'Kartu di bawah menampilkan contoh proyeksi sambil menunggu riwayat check-in harianmu terkumpul.'}
-			</p>
-			<Button href="/app/checkin" variant="deep" shape="pill" size="md" class="px-4 text-xs">
-				Isi Check-in
-			</Button>
-		</div>
 	{/if}
 
 	{#if loadError}
@@ -441,43 +436,10 @@
 		</Card>
 	{/if}
 
-	{#if isUnder14Days}
+	{#if loading}
 		<div use:reveal>
-			<Card tone="subtle" padding="lg" class="space-y-4 rounded-[20px]">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<Pill tone="ocean" icon={Sprout}>
-						{forecast?.status === 'belum_ada_data'
-							? 'Belum ada data harian'
-							: `Data kurang dari ${targetDaysCount} hari`}
-					</Pill>
-					<span class="font-metric text-xs text-ink-2">
-						{dataDaysCount} / {targetDaysCount} hari terkumpul{daysNeededCount > 0
-							? ` · butuh ${daysNeededCount} hari lagi`
-							: ''}
-					</span>
-				</div>
-				<h2 class="font-display text-headline-md font-medium text-heading">
-					Model prediksi musiman sedang mengumpulkan data
-				</h2>
-				<p class="max-w-2xl text-sm leading-relaxed text-ink-2">
-					Prediksi 7 hari membutuhkan minimal <strong class="font-metric text-heading">
-						{targetDaysCount} hari data
-					</strong>
-					agar pola mingguan terbaca dengan akurat{daysNeededCount > 0
-						? ` (${daysNeededCount} hari lagi)`
-						: ''}. Teruskan check-in singkat setiap hari, lalu kembali melihat proyeksi ini.
-				</p>
-				<div class="h-2 w-full max-w-md overflow-hidden rounded-full bg-border">
-					<div
-						class="h-full rounded-full bg-ocean transition-all duration-500"
-						style="width: {learningProgressPct}%"
-					></div>
-				</div>
-				<div class="pt-1">
-					<Button href="/app/checkin" variant="deep" shape="pill" icon={ArrowRight}>
-						Isi check-in hari ini
-					</Button>
-				</div>
+			<Card padding="lg" class="rounded-2xl">
+				<Skeleton lines={8} label="Memuat data" />
 			</Card>
 		</div>
 	{:else}

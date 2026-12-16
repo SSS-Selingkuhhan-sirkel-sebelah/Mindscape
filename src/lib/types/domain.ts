@@ -72,7 +72,7 @@ export interface TodaySummary {
 		body: string;
 		fallbackBody: string;
 		actionLabel: string;
-		actionHref: string;
+		actionHref: '/app/coach';
 	};
 	explainerFactors: ExplainerFactor[];
 }

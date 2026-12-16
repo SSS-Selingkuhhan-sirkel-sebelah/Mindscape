@@ -2,17 +2,10 @@
 	/**
 	 * Ikon berasal dari `@lucide/svelte` (lisensi terbuka ISC — https://lucide.dev/license).
 	 */
-	import {
-		ArrowRight,
-		HeartHandshake,
-		Lock,
-		Menu,
-		Monitor,
-		Moon,
-		Sun,
-		X
-	} from '@lucide/svelte';
+	import { ArrowRight, HeartHandshake, Lock, Menu, Monitor, Moon, Sun, X } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { onMount } from 'svelte';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
 	import WaveArt from '#lib/components/domain/WaveArt.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
@@ -72,6 +65,11 @@
 	let mobileMenuOpen = $state(false);
 	let coachWhyOpen = $state(false);
 	let startingDemo = $state(false);
+	const hasSession = $derived(auth.isAuthenticated);
+
+	onMount(() => {
+		void auth.hydrate();
+	});
 
 	function nextTheme() {
 		const idx = themeCycle.indexOf(theme.choice);
@@ -83,7 +81,7 @@
 		startingDemo = true;
 		try {
 			await auth.startDemo();
-			await goto('/app');
+			await goto(resolve('/app'));
 		} catch (err) {
 			const msg =
 				isApiError(err) && err.code === 'RATE_LIMITED'
@@ -108,7 +106,10 @@
 
 <div class="relative flex min-h-dvh flex-col overflow-x-clip bg-canvas text-ink antialiased">
 	<!-- Latar ambient halus bertema air/gelombang (menghormati prefers-reduced-motion) -->
-	<div class="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[760px] overflow-hidden" aria-hidden="true">
+	<div
+		class="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[760px] overflow-hidden"
+		aria-hidden="true"
+	>
 		<div
 			class="absolute -top-24 right-[-10%] h-[440px] w-[620px] rounded-full blur-3xl"
 			style="background: radial-gradient(circle, var(--ambient-teal) 0%, transparent 70%);"
@@ -140,9 +141,13 @@
 	</div>
 
 	<!-- 1. Header: container & padding identik dengan hero agar tepi kiri dan kanan sejajar -->
-	<div class="sticky top-0 z-30 w-full border-b border-border glass md:static md:border-b-0 md:bg-transparent md:pt-6 md:shadow-none md:backdrop-blur-none">
+	<div
+		class="sticky top-0 z-30 w-full border-b border-border glass md:static md:border-b-0 md:bg-transparent md:pt-6 md:shadow-none md:backdrop-blur-none"
+	>
 		<div class="mx-auto w-full max-w-[1200px] px-4 md:px-10">
-			<header class="flex h-14 items-center justify-between gap-2 md:h-16 md:gap-4 md:rounded-full md:border md:border-border md:bg-surface md:px-6 md:shadow-soft">
+			<header
+				class="flex h-14 items-center justify-between gap-2 md:h-16 md:gap-4 md:rounded-full md:border md:border-border md:bg-surface md:px-6 md:shadow-soft"
+			>
 				<BrandMark
 					href="/"
 					class="min-h-11 [&>span]:text-[19px] [&>span]:font-semibold [&>span]:text-heading md:[&>span]:text-[22px] md:[&>span]:font-medium"
@@ -166,7 +171,7 @@
 				<div class="flex shrink-0 items-center gap-1 sm:gap-2">
 					<!-- Tautan akses bantuan tenang (non-alarmis) terlihat langsung di desktop -->
 					<a
-						href="/bantuan"
+						href={resolve('/bantuan')}
 						class="hidden min-h-11 items-center rounded-full px-3 text-[14px] font-medium whitespace-nowrap text-teal underline-offset-4 transition-colors duration-[var(--dur-state)] hover:bg-teal-subtle hover:underline md:inline-flex"
 					>
 						Butuh bantuan sekarang?
@@ -189,23 +194,35 @@
 					</button>
 
 					<a
-						href="/masuk"
+						href={resolve(hasSession ? '/app' : '/masuk')}
 						class="hidden min-h-11 items-center justify-center rounded-full px-3.5 text-[14px] font-semibold whitespace-nowrap text-ink-2 transition-colors duration-[var(--dur-state)] hover:bg-canvas hover:text-heading sm:inline-flex"
 					>
-						Masuk
+						{hasSession ? 'Dashboard' : 'Masuk'}
 					</a>
 
-					<Button
-						variant="deep"
-						shape="pill"
-						size="md"
-						loading={startingDemo}
-						onclick={enterDemo}
-						class="px-4 md:px-6"
-					>
-						<span class="sm:hidden">{startingDemo ? 'Memuat…' : 'Demo'}</span>
-						<span class="hidden sm:inline">{startingDemo ? 'Menyiapkan…' : 'Coba Demo'}</span>
-					</Button>
+					{#if hasSession}
+						<Button
+							href={resolve('/app')}
+							variant="deep"
+							shape="pill"
+							size="md"
+							class="px-4 md:px-6"
+						>
+							Buka Dashboard
+						</Button>
+					{:else}
+						<Button
+							variant="deep"
+							shape="pill"
+							size="md"
+							loading={startingDemo}
+							onclick={enterDemo}
+							class="px-4 md:px-6"
+						>
+							<span class="sm:hidden">{startingDemo ? 'Memuat…' : 'Demo'}</span>
+							<span class="hidden sm:inline">{startingDemo ? 'Menyiapkan…' : 'Coba Demo'}</span>
+						</Button>
+					{/if}
 
 					<!-- Tombol menu ringkas untuk mobile (< md) -->
 					<button
@@ -247,14 +264,14 @@
 						SDG 3
 					</a>
 					<a
-						href="/masuk"
+						href={resolve(hasSession ? '/app' : '/masuk')}
 						onclick={() => (mobileMenuOpen = false)}
 						class="inline-flex min-h-11 items-center rounded-lg px-3 text-[15px] font-medium text-ink-2 hover:bg-canvas hover:text-heading"
 					>
-						Masuk
+						{hasSession ? 'Dashboard' : 'Masuk'}
 					</a>
 					<a
-						href="/bantuan"
+						href={resolve('/bantuan')}
 						onclick={() => (mobileMenuOpen = false)}
 						class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-[15px] font-medium text-teal hover:bg-teal-subtle"
 					>
@@ -278,41 +295,72 @@
 					<Eyebrow tone="teal">Wellbeing digital · Privasi lebih dulu</Eyebrow>
 				</div>
 
-				<h1 class="font-display text-[34px] leading-[1.14] font-semibold tracking-[-0.02em] text-balance text-heading sm:text-[46px] lg:text-[56px] lg:leading-[1.08]">
+				<h1
+					class="font-display text-[34px] leading-[1.14] font-semibold tracking-[-0.02em] text-balance text-heading sm:text-[46px] lg:text-[56px] lg:leading-[1.08]"
+				>
 					Pahami ritme kerjamu, sebelum <AccentText tone="ocean">burnout</AccentText> datang.
 				</h1>
 
-				<p class="max-w-[48ch] text-[15px] leading-[24px] text-pretty text-ink-2 md:text-[17px] md:leading-[27px]">
-					Stres dan burnout sering baru disadari saat sudah parah. Mindscape mendeteksi perubahan ritme kerjamu sejak
-					dini tanpa merekam isi ketikan—mendukung SDG 3: Kehidupan Sehat dan Sejahtera.
+				<p
+					class="max-w-[48ch] text-[15px] leading-[24px] text-pretty text-ink-2 md:text-[17px] md:leading-[27px]"
+				>
+					Stres dan burnout sering baru disadari saat sudah parah. Mindscape mendeteksi perubahan
+					ritme kerjamu sejak dini tanpa merekam isi ketikan—mendukung SDG 3: Kehidupan Sehat dan
+					Sejahtera.
 				</p>
 
 				<!-- CTA Utama & Sekunder + microcopy privasi ala Stitch -->
 				<div class="flex flex-col gap-2.5 pt-1 md:gap-4">
-					<div class="flex flex-col items-stretch gap-2.5 sm:flex-row sm:flex-wrap sm:items-center md:gap-4">
-						<Button
-							variant="deep"
-							shape="pill"
-							size="xl"
-							loading={startingDemo}
-							onclick={enterDemo}
-							class="group w-full py-3.5 sm:w-auto"
-						>
-							<span>{startingDemo ? 'Menyiapkan Demo…' : 'Coba Demo · Data 30 Hari'}</span>
-							{#if !startingDemo}
+					<div
+						class="flex flex-col items-stretch gap-2.5 sm:flex-row sm:flex-wrap sm:items-center md:gap-4"
+					>
+						{#if hasSession}
+							<Button
+								href={resolve('/app')}
+								variant="deep"
+								shape="pill"
+								size="xl"
+								class="group w-full py-3.5 sm:w-auto"
+							>
+								<span>Buka Dashboard</span>
 								<ArrowRight
 									class="size-4 transition-transform duration-[var(--dur-state)] group-hover:translate-x-0.5"
 									aria-hidden="true"
 								/>
-							{/if}
-						</Button>
+							</Button>
+						{:else}
+							<Button
+								variant="deep"
+								shape="pill"
+								size="xl"
+								loading={startingDemo}
+								onclick={enterDemo}
+								class="group w-full py-3.5 sm:w-auto"
+							>
+								<span>{startingDemo ? 'Menyiapkan Demo…' : 'Coba Demo · Data 30 Hari'}</span>
+								{#if !startingDemo}
+									<ArrowRight
+										class="size-4 transition-transform duration-[var(--dur-state)] group-hover:translate-x-0.5"
+										aria-hidden="true"
+									/>
+								{/if}
+							</Button>
 
-						<Button href="/masuk?tab=daftar" variant="outline" shape="pill" size="xl" class="w-full py-3.5 sm:w-auto">
-							Daftar Akun
-						</Button>
+							<Button
+								href={resolve('/masuk') + '?tab=daftar'}
+								variant="outline"
+								shape="pill"
+								size="xl"
+								class="w-full py-3.5 sm:w-auto"
+							>
+								Daftar Akun
+							</Button>
+						{/if}
 					</div>
 
-					<p class="font-metric pt-0.5 text-center text-[12px] leading-[18px] text-ink-2 sm:pt-0 sm:text-left">
+					<p
+						class="font-metric pt-0.5 text-center text-[12px] leading-[18px] text-ink-2 sm:pt-0 sm:text-left"
+					>
 						Tanpa instalasi · Isi ketikan tidak pernah direkam · SDG 3
 					</p>
 				</div>
@@ -370,7 +418,9 @@
 							<div class="flex flex-col gap-1">
 								<div class="flex items-baseline justify-between gap-2">
 									<span class="text-[12px] leading-tight font-medium text-ink-2">{item.label}</span>
-									<span class="font-metric text-[13px] leading-tight font-semibold whitespace-nowrap text-heading">
+									<span
+										class="font-metric text-[13px] leading-tight font-semibold whitespace-nowrap text-heading"
+									>
 										{item.value}
 									</span>
 								</div>
@@ -382,7 +432,9 @@
 									></div>
 								</div>
 
-								<span class="font-metric text-[11px] leading-tight text-ink-3">{item.baseline}</span>
+								<span class="font-metric text-[11px] leading-tight text-ink-3">
+									{item.baseline}
+								</span>
 							</div>
 						{/each}
 					</div>
@@ -398,10 +450,15 @@
 		>
 			<div class="flex flex-col gap-1" use:reveal={{ y: 8 }}>
 				<span class="text-[14px] font-semibold text-ocean-action">Cara kerja</span>
-				<h2 class="font-display text-headline-lg font-medium text-heading">Bagaimana Mindscape bekerja</h2>
+				<h2 class="font-display text-headline-lg font-medium text-heading">
+					Bagaimana Mindscape bekerja
+				</h2>
 			</div>
 
-			<div class="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-3 md:gap-6" use:revealGroup={{ gap: 0.09 }}>
+			<div
+				class="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-3 md:gap-6"
+				use:revealGroup={{ gap: 0.09 }}
+			>
 				<!-- Card 1: 01 · Baca ritme tanpa mengintip -->
 				<div data-item class="flex">
 					<Card
@@ -411,16 +468,23 @@
 						padding="none"
 						class="flex flex-1 scroll-mt-20 flex-col justify-between gap-4 rounded-[16px] p-4 md:gap-6 md:p-6"
 					>
-						<div class="flex flex-col gap-2.5 rounded-[12px] border border-border bg-canvas p-3 sm:gap-3 sm:p-4">
+						<div
+							class="flex flex-col gap-2.5 rounded-[12px] border border-border bg-canvas p-3 sm:gap-3 sm:p-4"
+						>
 							<div class="flex items-center justify-between gap-2">
-								<span class="font-metric inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[12px] leading-none text-teal">
+								<span
+									class="font-metric inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[12px] leading-none text-teal"
+								>
 									<Lock class="size-3.5 shrink-0" aria-hidden="true" />
 									Isi teks terkunci lokal
 								</span>
 								<span class="font-metric text-[12px] leading-none text-ink-2">6,0 jam</span>
 							</div>
 
-							<div class="flex h-10 items-end justify-between gap-1.5 px-1 pt-1 sm:h-12 sm:pt-2" aria-hidden="true">
+							<div
+								class="flex h-10 items-end justify-between gap-1.5 px-1 pt-1 sm:h-12 sm:pt-2"
+								aria-hidden="true"
+							>
 								{#each rhythmBars as bar, idx (idx)}
 									<div
 										class="rhythm-bar w-2.5 rounded-full {bar.tone}"
@@ -435,8 +499,8 @@
 								01 · Baca ritme tanpa mengintip
 							</h3>
 							<p class="text-[15px] leading-[23px] text-pretty text-ink-2">
-								Hanya menghitung screen time, durasi jeda, dan perpindahan tab sebagai agregat—isi ketikan dan URL
-								tidak pernah direkam.
+								Hanya menghitung screen time, durasi jeda, dan perpindahan tab sebagai agregat—isi
+								ketikan dan URL tidak pernah direkam.
 							</p>
 						</div>
 					</Card>
@@ -450,15 +514,24 @@
 						padding="none"
 						class="flex flex-1 flex-col justify-between gap-4 rounded-[16px] p-4 md:gap-6 md:p-6"
 					>
-						<div class="flex flex-col gap-2 rounded-[12px] border border-border bg-canvas p-3 sm:p-4">
+						<div
+							class="flex flex-col gap-2 rounded-[12px] border border-border bg-canvas p-3 sm:p-4"
+						>
 							<div class="flex items-center justify-between gap-2">
 								<span class="font-metric text-[12px] leading-none text-ink-2">Proyeksi 7 hari</span>
-								<span class="font-metric inline-flex items-center rounded-full border border-amber bg-amber-tint px-2.5 py-0.5 text-[12px] leading-none text-amber-ink">
+								<span
+									class="font-metric inline-flex items-center rounded-full border border-amber bg-amber-tint px-2.5 py-0.5 text-[12px] leading-none text-amber-ink"
+								>
 									Drift +4 hari
 								</span>
 							</div>
 
-							<svg viewBox="0 0 260 64" class="h-12 w-full sm:h-14" role="img" aria-label="Kurva proyeksi beban 7 hari meningkat dari baseline menuju puncak waspada">
+							<svg
+								viewBox="0 0 260 64"
+								class="h-12 w-full sm:h-14"
+								role="img"
+								aria-label="Kurva proyeksi beban 7 hari meningkat dari baseline menuju puncak waspada"
+							>
 								<defs>
 									<linearGradient id="landing-mini-tide" x1="0" y1="0" x2="1" y2="0">
 										<stop offset="0%" stop-color="#14B8A6" />
@@ -484,8 +557,22 @@
 									class="anim-draw"
 									style="--len: 260"
 								/>
-								<circle cx="250" cy="14" r="8" fill="#F59E0B" fill-opacity="0.2" class="anim-tide-dot" />
-								<circle cx="250" cy="14" r="4" fill="var(--amber-tint)" stroke="var(--amber)" stroke-width="2" />
+								<circle
+									cx="250"
+									cy="14"
+									r="8"
+									fill="#F59E0B"
+									fill-opacity="0.2"
+									class="anim-tide-dot"
+								/>
+								<circle
+									cx="250"
+									cy="14"
+									r="4"
+									fill="var(--amber-tint)"
+									stroke="var(--amber)"
+									stroke-width="2"
+								/>
 							</svg>
 						</div>
 
@@ -494,8 +581,8 @@
 								02 · Deteksi &amp; prediksi 7 hari
 							</h3>
 							<p class="text-[15px] leading-[23px] text-pretty text-ink-2">
-								Membandingkan hari ini dengan baseline pribadimu untuk menangkap pergeseran kelelahan lebih awal sebelum
-								burnout terjadi.
+								Membandingkan hari ini dengan baseline pribadimu untuk menangkap pergeseran
+								kelelahan lebih awal sebelum burnout terjadi.
 							</p>
 						</div>
 					</Card>
@@ -510,7 +597,9 @@
 						padding="none"
 						class="flex flex-1 scroll-mt-20 flex-col justify-between gap-4 rounded-[16px] p-4 md:gap-6 md:p-6"
 					>
-						<div class="flex flex-col gap-2.5 rounded-[12px] border border-border bg-canvas p-3 sm:gap-3 sm:p-4">
+						<div
+							class="flex flex-col gap-2.5 rounded-[12px] border border-border bg-canvas p-3 sm:gap-3 sm:p-4"
+						>
 							<div class="flex items-center justify-between gap-2">
 								<span class="text-[12px] leading-4 font-semibold text-teal">Coach Mindscape</span>
 								<button
@@ -533,7 +622,8 @@
 									id="landing-coach-why"
 									class="anim-fade-up rounded-[8px] border border-border bg-surface px-2.5 py-2 font-metric text-[11px] leading-[17px] text-ink-2"
 								>
-									Pemicu: screen time 8,2 jam (baseline 6,0 jam), jeda 680 ms setelah 20:00 · Keyakinan tinggi.
+									Tidur dan waktu layar berubah dibanding biasanya. Jeda singkat membantu ritme
+									kembali stabil.
 								</p>
 							{/if}
 						</div>
@@ -543,8 +633,8 @@
 								03 · Saran yang bisa dijelaskan
 							</h3>
 							<p class="text-[15px] leading-[23px] text-pretty text-ink-2">
-								Setiap rekomendasi disertai angka pemicu yang transparan dan tingkat keyakinan data, mendukung SDG 3:
-								Kehidupan Sehat dan Sejahtera.
+								Setiap rekomendasi disertai angka pemicu yang transparan dan tingkat keyakinan data,
+								mendukung SDG 3: Kehidupan Sehat dan Sejahtera.
 							</p>
 						</div>
 					</Card>
@@ -557,7 +647,10 @@
 	<footer class="w-full border-t border-border bg-surface text-ink">
 		<div class="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 py-5 md:px-10 md:py-6">
 			<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-				<BrandMark href="/" class="min-h-11 w-fit [&>span]:text-[17px] [&>span]:font-semibold [&>span]:text-heading" />
+				<BrandMark
+					href="/"
+					class="min-h-11 w-fit [&>span]:text-[17px] [&>span]:font-semibold [&>span]:text-heading"
+				/>
 				<nav
 					aria-label="Tautan footer"
 					class="flex flex-wrap items-center gap-x-5 gap-y-0.5 text-[13px] font-medium text-ink-2"
@@ -569,30 +662,36 @@
 						Cara Kerja
 					</a>
 					<a
-						href="/tentang"
+						href={resolve('/tentang')}
 						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
 					>
 						Tentang
 					</a>
 					<a
-						href="/masuk?next=%2Fapp%2Fprivasi"
+						href={resolve('/masuk?next=%2Fapp%2Fprivasi')}
 						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
 					>
 						Pusat Privasi
 					</a>
 					<a
-						href="/bantuan"
+						href={resolve('/bantuan')}
 						class="inline-flex min-h-11 items-center text-teal transition-colors hover:underline underline-offset-4"
 					>
-						{SAFETY_HOTLINE.shortName} <span class="font-metric ml-1">{SAFETY_HOTLINE.numberDisplay}</span>
+						{SAFETY_HOTLINE.shortName}
+						<span class="font-metric ml-1">{SAFETY_HOTLINE.numberDisplay}</span>
 					</a>
 				</nav>
 			</div>
 
-			<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-border pt-3 text-[13px] leading-5 text-ink-2">
+			<div
+				class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-border pt-3 text-[13px] leading-5 text-ink-2"
+			>
 				<p>{NON_DIAGNOSIS_DISCLAIMER}</p>
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-0.5">
-					<p>© <span class="font-metric">{new Date().getFullYear()}</span> Mindscape · {TEAM.displayName} · UU PDP · SDG 3</p>
+					<p>
+						© <span class="font-metric">{new Date().getFullYear()}</span> Mindscape · {TEAM.displayName}
+						· UU PDP · SDG 3
+					</p>
 				</div>
 			</div>
 		</div>

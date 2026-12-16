@@ -5,7 +5,6 @@
 	import {
 		ArrowRight,
 		HeartHandshake,
-		Info,
 		Lock,
 		Menu,
 		Monitor,
@@ -25,28 +24,17 @@
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
 	import { consent } from '#lib/stores/consent.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
-	import { formatNumber, formatSigma } from '#lib/utils/format.js';
+	import { formatNumber } from '#lib/utils/format.js';
 	import { reveal, revealGroup } from '#lib/utils/reveal.js';
 
-	type FactorId = 'tab' | 'sleep';
-
-	const explainerBars: Array<{
-		id: FactorId;
-		label: string;
-		value: string;
-		baseline: string;
-		pct: number;
-		barClass: string;
-		note: string;
-	}> = [
+	const explainerBars = [
 		{
 			id: 'tab',
 			label: 'Pindah tab',
 			value: '11x',
 			baseline: 'normal 6x',
 			pct: 82,
-			barClass: 'bg-amber',
-			note: 'Naik +83% dari biasanya—tanda awal perhatian mulai terpecah.'
+			barClass: 'bg-amber'
 		},
 		{
 			id: 'sleep',
@@ -54,8 +42,7 @@
 			value: `${formatNumber(5.8, 1)} jam`,
 			baseline: `normal ${formatNumber(7.1, 1)} jam`,
 			pct: 68,
-			barClass: 'bg-ocean',
-			note: `Berkurang ${formatNumber(1.3, 1)} jam dari biasanya, mempercepat kelelahan.`
+			barClass: 'bg-ocean'
 		}
 	];
 
@@ -79,28 +66,8 @@
 		system: 'Ikuti sistem (klik untuk ganti)'
 	};
 
-	let pinnedFactor = $state<FactorId | null>(null);
-	let hoveredFactor = $state<FactorId | null>(null);
-	let lastFactor = $state<FactorId>('tab');
-	let techDetailOpen = $state(false);
 	let mobileMenuOpen = $state(false);
 	let coachWhyOpen = $state(false);
-
-	const activeFactor = $derived(hoveredFactor ?? pinnedFactor);
-	const activeFactorDetail = $derived(explainerBars.find((item) => item.id === activeFactor) ?? null);
-	const displayFactorDetail = $derived(
-		activeFactorDetail ?? explainerBars.find((item) => item.id === lastFactor) ?? explainerBars[0]
-	);
-
-	function previewFactor(id: FactorId) {
-		hoveredFactor = id;
-		lastFactor = id;
-	}
-
-	function toggleFactor(id: FactorId) {
-		lastFactor = id;
-		pinnedFactor = pinnedFactor === id ? null : id;
-	}
 
 	function nextTheme() {
 		const idx = themeCycle.indexOf(theme.choice);
@@ -343,112 +310,50 @@
 					as="article"
 					radius={20}
 					aria-label="Contoh tampilan skor stres dan tren 14 hari terakhir"
-					class="p-5 sm:p-7 sm:pb-12"
+					class="p-4 sm:p-5 sm:pb-8"
 				>
-					<div class="relative z-10 flex flex-col gap-4 sm:gap-5">
-						<!-- Baris atas: badge kondisi (sentence case) + label "Mindscape · Hari ini" -->
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<Eyebrow tone="teal" onDeep class="px-3 py-1 text-[13px] sm:px-3.5">
-								Kondisi saat ini · Keyakinan tinggi
+					<div class="relative z-10 flex flex-col gap-3">
+						<!-- Baris atas ringkas -->
+						<div class="flex items-center justify-between gap-2">
+							<Eyebrow tone="teal" onDeep class="px-2.5 py-0.5 text-[12px]">
+								Skor stres · Hari ini
 							</Eyebrow>
-							<span class="text-[14px] font-medium text-on-deep-2">Mindscape · Hari ini</span>
+							<span class="text-[12px] font-medium text-on-deep-2/80 select-none">Contoh data</span>
 						</div>
 
-						<!-- Baris skor stres + status non-jargon + detail teknis -->
-						<div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-							<div class="flex flex-col gap-1">
-								<span class="text-[14px] font-medium text-on-deep-2">Skor stres</span>
-								<div class="flex items-baseline gap-2">
-									<CountUp
-										value={68}
-										duration={1.1}
-										class="font-metric text-[52px] leading-none font-semibold text-on-deep sm:text-[62px]"
-									/>
-									<span class="font-metric text-[15px] text-on-deep-2">/ 100</span>
-								</div>
+						<!-- Baris skor stres + status ringkas -->
+						<div class="flex flex-wrap items-end justify-between gap-2">
+							<div class="flex items-baseline gap-1.5">
+								<CountUp
+									value={68}
+									duration={1.1}
+									class="font-metric text-[42px] leading-none font-semibold text-on-deep sm:text-[48px]"
+								/>
+								<span class="font-metric text-[14px] text-on-deep-2">/ 100</span>
 							</div>
 
-							<div class="flex flex-col items-start gap-1.5 sm:items-end">
-								<span
-									class="inline-flex items-center rounded-full border border-[var(--deep-badge-amber-border)] bg-[var(--deep-badge-amber-bg)] px-3.5 py-1.5 text-[14px] leading-5 font-medium text-[var(--deep-badge-amber-ink)]"
-								>
-									Waspada ringan · sedikit di atas kebiasaanmu
-								</span>
-
-								<!-- Detail teknis opsional untuk nilai statistik (+1,4σ) -->
-								<div class="relative">
-									<button
-										type="button"
-										onclick={() => (techDetailOpen = !techDetailOpen)}
-										aria-expanded={techDetailOpen}
-										aria-controls="hero-tech-detail"
-										class="inline-flex min-h-8 items-center gap-1.5 rounded-full px-2 text-[13px] font-medium text-on-deep-2 underline-offset-4 transition-colors hover:text-on-deep hover:underline"
-									>
-										<Info class="size-3.5 shrink-0" aria-hidden="true" />
-										<span>Detail teknis</span>
-									</button>
-
-									{#if techDetailOpen}
-										<div
-											id="hero-tech-detail"
-											role="note"
-											class="mt-1 rounded-[10px] border border-[var(--deep-badge-neutral-border)] bg-[var(--deep-hover)] px-3 py-2 text-[13px] leading-5 text-on-deep sm:max-w-[260px] sm:text-right"
-										>
-											Penyimpangan <span class="font-metric font-semibold text-[var(--deep-badge-amber-ink)]">{formatSigma(1.4)}</span>
-											dari baseline pribadimu (<span class="font-metric">54</span> dalam <span class="font-metric">14</span> hari).
-										</div>
-									{/if}
-								</div>
-							</div>
-						</div>
-
-						<!-- Grafik gelombang inline SVG 14 hari terakhir (tidak tertimpa kartu penjelas) -->
-						<div class="pt-1">
-							<WaveArt variant="hero" />
-						</div>
-
-						<!-- Badge data sintetis -->
-						<div class="flex justify-end">
 							<span
-								class="inline-flex items-center rounded-full border border-[var(--deep-badge-neutral-border)] bg-[var(--deep-badge-neutral-bg)] px-3 py-1 text-[12px] leading-4 font-medium text-on-deep-2 select-none"
+								class="inline-flex items-center rounded-full border border-[var(--deep-badge-amber-border)] bg-[var(--deep-badge-amber-bg)] px-3 py-1 text-[13px] leading-5 font-medium text-[var(--deep-badge-amber-ink)]"
 							>
-								Contoh tampilan · data sintetis
+								Waspada ringan
 							</span>
 						</div>
+
+						<!-- Grafik gelombang inline SVG 14 hari terakhir -->
+						<WaveArt variant="hero" />
 					</div>
 				</DeepPanel>
 
-				<!-- Kartu Penjelasan Menumpuk -->
+				<!-- Kartu Penjelasan Menumpuk (langsung terbaca tanpa perlu diklik) -->
 				<aside
 					aria-label="Kenapa saya bilang ini?"
-					class="relative z-20 mt-3 flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-4 shadow-lift sm:mx-4 sm:-mt-6 sm:gap-3.5 sm:p-5"
+					class="relative z-20 mt-2.5 flex flex-col gap-2.5 rounded-[16px] border border-border bg-surface p-3.5 shadow-lift sm:mx-4 sm:-mt-5 sm:p-4"
 				>
-					<div class="flex items-center justify-between gap-2">
-						<span class="text-sm font-semibold text-heading">Kenapa saya bilang ini?</span>
-						<span class="font-metric rounded-full border border-teal/40 bg-teal-subtle px-2.5 py-0.5 text-[12px] leading-tight text-teal">
-							Terjelaskan
-						</span>
-					</div>
+					<span class="text-[13px] font-semibold text-heading">Kenapa saya bilang ini?</span>
 
-					<div
-						role="group"
-						aria-label="Faktor pemicu"
-						class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4"
-						onmouseleave={() => (hoveredFactor = null)}
-					>
+					<div class="grid grid-cols-2 gap-3 sm:gap-4">
 						{#each explainerBars as item (item.id)}
-							{@const isActive = activeFactor === item.id}
-							<button
-								type="button"
-								onclick={() => toggleFactor(item.id)}
-								onmouseenter={() => previewFactor(item.id)}
-								onfocus={() => previewFactor(item.id)}
-								onblur={() => (hoveredFactor = null)}
-								aria-expanded={isActive}
-								class="-m-1.5 flex flex-col gap-1.5 rounded-[10px] p-1.5 text-left transition-colors duration-[var(--dur-state)] hover:bg-canvas focus-visible:bg-canvas {isActive
-									? 'bg-canvas'
-									: ''}"
-							>
+							<div class="flex flex-col gap-1">
 								<div class="flex items-baseline justify-between gap-2">
 									<span class="text-[12px] leading-tight font-medium text-ink-2">{item.label}</span>
 									<span class="font-metric text-[13px] leading-tight font-semibold whitespace-nowrap text-heading">
@@ -464,25 +369,8 @@
 								</div>
 
 								<span class="font-metric text-[11px] leading-tight text-ink-3">{item.baseline}</span>
-							</button>
+							</div>
 						{/each}
-					</div>
-
-					<!-- Popover penjelasan melayang agar tinggi kartu tetap stabil -->
-					<div
-						aria-hidden={!activeFactorDetail}
-						class="pointer-events-none absolute inset-x-0 top-full z-30 pt-2 transition-[opacity,transform] duration-150 ease-out {activeFactorDetail
-							? 'translate-y-0 opacity-100'
-							: '-translate-y-1 opacity-0'}"
-					>
-						<p
-							role="status"
-							aria-live="polite"
-							class="rounded-[10px] border border-border bg-surface px-3 py-2 text-[12px] leading-[18px] text-ink-2 shadow-lift"
-						>
-							<span class="font-semibold text-heading">{displayFactorDetail.label}:</span>
-							{displayFactorDetail.note}
-						</p>
 					</div>
 				</aside>
 			</div>

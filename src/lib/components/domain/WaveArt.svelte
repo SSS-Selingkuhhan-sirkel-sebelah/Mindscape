@@ -20,7 +20,7 @@
 
 {#if variant === 'hero'}
 	<svg
-		viewBox="0 0 520 148"
+		viewBox="0 0 520 96"
 		role="img"
 		aria-labelledby="{uid}-title {uid}-desc"
 		class="block h-auto w-full select-none {className}"
@@ -40,33 +40,33 @@
 		</defs>
 
 		<!-- Label periode kiri atas -->
-		<text x="4" y="16" fill="var(--on-deep-2)" font-size="12" font-family="var(--font-sans)">
+		<text x="4" y="13" fill="var(--on-deep-2)" font-size="11" font-family="var(--font-sans)">
 			14 hari terakhir
 		</text>
 
 		<!-- Garis baseline tipis putus-putus berlabel "kebiasaanmu" -->
 		<line
 			x1="4"
-			y1="78"
+			y1="54"
 			x2="516"
-			y2="78"
+			y2="54"
 			stroke="var(--wave-baseline)"
 			stroke-width="1"
 			stroke-dasharray="4 4"
 		/>
-		<text x="4" y="70" fill="var(--on-deep-2)" font-size="11" font-family="var(--font-sans)" opacity="0.9">
+		<text x="4" y="47" fill="var(--on-deep-2)" font-size="10.5" font-family="var(--font-sans)" opacity="0.9">
 			kebiasaanmu
 		</text>
 
 		<!-- Area isi satu gradien teal memudar -->
 		<path
-			d="M 4,104 C 52,98 92,108 140,94 C 188,80 228,100 280,88 C 328,78 364,84 398,78 C 430,72 454,54 488,44 L 488,140 L 4,140 Z"
+			d="M 4,74 C 52,69 92,76 140,66 C 188,56 228,70 280,62 C 328,54 364,59 398,54 C 430,50 454,39 488,32 L 488,92 L 4,92 Z"
 			fill="url(#{uid}-teal-fade)"
 		/>
 
-		<!-- Segmen normal (teal) sampai titik perlintasan baseline (x=398, y=78) -->
+		<!-- Segmen normal (teal) sampai titik perlintasan baseline (x=398, y=54) -->
 		<path
-			d="M 4,104 C 52,98 92,108 140,94 C 188,80 228,100 280,88 C 328,78 364,84 398,78"
+			d="M 4,74 C 52,69 92,76 140,66 C 188,56 228,70 280,62 C 328,54 364,59 398,54"
 			fill="none"
 			stroke="var(--wave-teal)"
 			stroke-width="2.5"
@@ -77,7 +77,7 @@
 
 		<!-- Segmen penyimpangan di atas baseline (amber lembut) menuju Hari ini -->
 		<path
-			d="M 398,78 C 430,72 454,54 488,44"
+			d="M 398,54 C 430,50 454,39 488,32"
 			fill="none"
 			stroke="var(--wave-amber)"
 			stroke-width="2.75"
@@ -89,9 +89,9 @@
 		<!-- Garis bantu vertikal halus untuk titik Hari ini -->
 		<line
 			x1="488"
-			y1="44"
+			y1="32"
 			x2="488"
-			y2="136"
+			y2="90"
 			stroke="var(--wave-amber)"
 			stroke-opacity="0.3"
 			stroke-width="1"
@@ -99,14 +99,14 @@
 		/>
 
 		<!-- Titik amber "Hari ini" -->
-		<circle cx="488" cy="44" r="11" fill="var(--wave-amber)" fill-opacity="0.22" class="anim-tide-dot" />
-		<circle cx="488" cy="44" r="4.5" fill="var(--wave-amber)" stroke="var(--deep)" stroke-width="2" />
+		<circle cx="488" cy="32" r="9" fill="var(--wave-amber)" fill-opacity="0.22" class="anim-tide-dot" />
+		<circle cx="488" cy="32" r="4" fill="var(--wave-amber)" stroke="var(--deep)" stroke-width="2" />
 		<text
 			x="488"
-			y="26"
+			y="15"
 			text-anchor="middle"
 			fill="var(--deep-badge-amber-ink)"
-			font-size="12"
+			font-size="11.5"
 			font-weight="600"
 			font-family="var(--font-sans)"
 		>

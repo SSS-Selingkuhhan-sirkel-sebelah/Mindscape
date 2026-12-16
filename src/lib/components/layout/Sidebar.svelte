@@ -1,11 +1,30 @@
 <script lang="ts">
-	import { Sun, Moon, Monitor } from '@lucide/svelte';
+	import { Sun, Moon, Monitor, LogOut, LogIn } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
 	import HelpButton from '#lib/components/domain/HelpButton.svelte';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
+	import { toast } from '#lib/stores/toast.svelte.js';
 	import { DESKTOP_NAV, isNavActive } from './nav.js';
+
+	let loggingOut = $state(false);
+
+	async function handleLogout() {
+		if (loggingOut) return;
+		loggingOut = true;
+		try {
+			await auth.logout();
+			toast.push('Kamu sudah keluar dari sesi.', 'neutral');
+			await goto('/masuk');
+		} catch {
+			toast.push('Gagal keluar dari sesi. Coba lagi sebentar.', 'amber');
+		} finally {
+			loggingOut = false;
+		}
+	}
 
 	const themeOptions: { id: ThemeChoice; label: string }[] = [
 		{ id: 'light', label: 'Terang' },
@@ -34,11 +53,26 @@
 		<div class="flex flex-col gap-2.5 sm:items-center lg:items-start lg:px-2 lg:py-1">
 			<BrandMark href="/" class="hidden text-heading lg:inline-flex" />
 			<BrandMark href="/" compact class="text-heading lg:hidden" />
-			<span
-				class="font-metric hidden items-center rounded-full border border-border bg-subtle/75 px-2.5 py-1 text-[12px] leading-4 text-ink-2 lg:inline-flex"
-			>
-				Mode Demo · {baselineStatus.activeDays} Hari
-			</span>
+			{#if auth.isAuthenticated && auth.user}
+				<span
+					class="font-metric hidden max-w-full items-center truncate rounded-full border border-border bg-subtle/75 px-2.5 py-1 text-[12px] leading-4 text-ink-2 lg:inline-flex"
+					title={auth.user.email ?? auth.user.displayName}
+				>
+					{#if auth.user.isDemo}
+						Mode Demo · {baselineStatus.activeDays} Hari
+					{:else}
+						{auth.user.displayName}
+					{/if}
+				</span>
+			{:else}
+				<a
+					href="/masuk"
+					class="font-metric hidden items-center gap-1.5 rounded-full border border-border bg-subtle/75 px-2.5 py-1 text-[12px] leading-4 text-ocean transition-colors hover:border-ocean/40 lg:inline-flex"
+				>
+					<LogIn class="size-3" aria-hidden="true" />
+					<span>Masuk / Demo</span>
+				</a>
+			{/if}
 		</div>
 
 		<nav aria-label="Navigasi utama" class="flex flex-col gap-1">
@@ -108,5 +142,19 @@
 		<div class="lg:hidden">
 			<HelpButton compact />
 		</div>
+
+		{#if auth.isAuthenticated}
+			<button
+				type="button"
+				disabled={loggingOut}
+				onclick={handleLogout}
+				aria-label="Keluar dari sesi"
+				title="Keluar"
+				class="press inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-medium text-ink-2 transition-colors duration-[var(--dur-state)] hover:bg-subtle hover:text-heading disabled:opacity-50 sm:size-11 sm:px-0 lg:h-10 lg:w-full lg:px-3"
+			>
+				<LogOut class="size-4 shrink-0" aria-hidden="true" />
+				<span class="hidden lg:inline">{loggingOut ? 'Keluar…' : 'Keluar sesi'}</span>
+			</button>
+		{/if}
 	</div>
 </aside>

@@ -1,31 +1,318 @@
 <script lang="ts">
-	import { Check, Clock, GripVertical, Maximize2, Minus, Moon, RotateCcw, Sun } from '@lucide/svelte';
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import {
+		Check,
+		Clock,
+		GripVertical,
+		Lock,
+		Maximize2,
+		Minus,
+		Moon,
+		RotateCcw,
+		Sun
+	} from '@lucide/svelte';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import MoodSelector from '#lib/components/ui/MoodSelector.svelte';
 	import TagChip from '#lib/components/ui/TagChip.svelte';
-	import { CHECKIN_TAGS, DEMO_TODAY, formatIndonesianDate } from '#lib/mock/demo.js';
+	import { isApiError } from '#lib/api/client.js';
+	import {
+		fetchActivityTags,
+		fetchCheckins,
+		upsertCheckin,
+		type ActivityTagItem,
+		type ApiCheckinItem
+	} from '#lib/api/mindscape.js';
+	import {
+		CHECKIN_TAGS,
+		DEMO_TODAY,
+		formatIndonesianDate,
+		formatShortDate
+	} from '#lib/mock/demo.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
+	import { consent } from '#lib/stores/consent.svelte.js';
 	import { checkin } from '#lib/stores/checkin.svelte.js';
+	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { formatNumber } from '#lib/utils/format.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 	import { reveal } from '#lib/utils/reveal.js';
 
-	let mood = $state<number>(checkin.today.mood);
-	let energy = $state<number>(checkin.today.energy);
-	let subjectiveStress = $state<number>(checkin.today.subjectiveStress);
-	let stressSlider = $state<number>(checkin.today.subjectiveStress);
+	interface HistoryDay {
+		date: string;
+		label: string;
+		mood: number;
+		energy: number;
+		subjectiveStress: number;
+		sleepHours: number;
+		tags: string[];
+		note?: string;
+	}
+
+	const FALLBACK_TAGS: ActivityTagItem[] = CHECKIN_TAGS.map((label) => ({
+		code: label,
+		label,
+		category: 'umum'
+	}));
+
+	function getLocalTodayIso(): string {
+		const now = new Date();
+		const y = now.getFullYear();
+		const m = String(now.getMonth() + 1).padStart(2, '0');
+		const d = String(now.getDate()).padStart(2, '0');
+		return `${y}-${m}-${d}`;
+	}
+
+	function formatTimeHHMM(isoTimestamp?: string | null): string | null {
+		if (!isoTimestamp) return null;
+		const dt = new Date(isoTimestamp);
+		if (Number.isNaN(dt.getTime())) return null;
+		const hh = String(dt.getHours()).padStart(2, '0');
+		const mm = String(dt.getMinutes()).padStart(2, '0');
+		return `${hh}:${mm}`;
+	}
+
+	function deriveBedTimeFromSleep(hours: number, currentWake: string): string {
+		const wakeMin = parseTimeMinutes(currentWake) ?? 6 * 60;
+		const sleepMin = Math.round(Math.max(1, Math.min(18, hours)) * 60);
+		let bedMin = (wakeMin - sleepMin) % (24 * 60);
+		if (bedMin < 0) bedMin += 24 * 60;
+		const bh = String(Math.floor(bedMin / 60)).padStart(2, '0');
+		const bm = String(bedMin % 60).padStart(2, '0');
+		return `${bh}:${bm}`;
+	}
+
+	function mapApiCheckinToDay(item: ApiCheckinItem): HistoryDay {
+		return {
+			date: item.checkin_date,
+			label: formatShortDate(item.checkin_date),
+			mood: Math.min(5, Math.max(1, Math.round(item.mood))),
+			energy: item.energy != null ? Math.min(5, Math.max(1, Math.round(item.energy))) : 3,
+			subjectiveStress:
+				item.stress_self != null ? Math.min(5, Math.max(1, Math.round(item.stress_self))) : 3,
+			sleepHours: item.sleep_hours != null ? Number(item.sleep_hours) : 7.0,
+			tags: Array.isArray(item.tags) ? item.tags : [],
+			note: item.note ?? undefined
+		};
+	}
+
+	const isPersonalMode = $derived(auth.isPersonalAccount);
+	const isDemoMode = $derived(auth.isDemoAccount);
+	const isGuestMode = $derived(auth.isGuest);
+
+	let mood = $state<number>(3);
+	let energy = $state<number>(3);
+	let subjectiveStress = $state<number>(3);
+	let stressSlider = $state<number>(3);
 	let draggingStress = $state(false);
-	let bedTime = $state<string>(checkin.today.bedTime ?? '00:30');
-	let wakeTime = $state<string>(checkin.today.wakeTime ?? '06:00');
-	let selectedTags = $state<string[]>([...checkin.today.tags]);
+	let bedTime = $state<string>('23:00');
+	let wakeTime = $state<string>('06:30');
+	let selectedTags = $state<string[]>([]);
+	let note = $state<string>('');
+	let formIdentity = $state<string | null>(null);
+	let showNoteField = $state(false);
 	let saving = $state(false);
 	let updatedInSession = $state(false);
 	let rippleKey = $state(0);
 	let errorMsg = $state<string | undefined>(undefined);
 	let inspectedIdx = $state<number>(6);
+
+	let activityTags = $state<ActivityTagItem[]>(FALLBACK_TAGS);
+	let usingServerTags = $state(false);
+	let serverHistory = $state<HistoryDay[] | null>(null);
+	let serverTodayIso = $state<string>(getLocalTodayIso());
+	let serverUpdatedLabel = $state<string | null>(null);
+	let loadingRemote = $state(false);
+	let consentBlocked = $state(false);
+	let consentMessage = $state<string | null>(null);
+
+	// Form hanya boleh diisi setelah identitas final. Mencegah nilai demo terkirim ke akun asli.
+	$effect(() => {
+		const key = `${auth.sessionMode}:${auth.user?.id ?? 'anon'}`;
+		if (formIdentity === key) return;
+		formIdentity = key;
+
+		serverHistory = null;
+		serverUpdatedLabel = null;
+		updatedInSession = false;
+		note = '';
+
+		if (auth.sessionMode === 'account') {
+			mood = 3;
+			energy = 3;
+			subjectiveStress = 3;
+			stressSlider = 3;
+			bedTime = '23:00';
+			wakeTime = '06:30';
+			selectedTags = [];
+			return;
+		}
+
+		if (auth.sessionMode === 'demo' || auth.sessionMode === 'guest') {
+			mood = checkin.today.mood;
+			energy = checkin.today.energy;
+			subjectiveStress = checkin.today.subjectiveStress;
+			stressSlider = checkin.today.subjectiveStress;
+			bedTime = checkin.today.bedTime ?? '00:30';
+			wakeTime = checkin.today.wakeTime ?? '06:00';
+			selectedTags = [...checkin.today.tags];
+		}
+	});
+
+	const tagLabelMap = $derived(new Map(activityTags.map((t) => [t.code, t.label])));
+	function getTagLabel(codeOrLabel: string): string {
+		return tagLabelMap.get(codeOrLabel) ?? codeOrLabel;
+	}
+
+	// Akun pribadi (bukan demo) hanya menampilkan riwayat servernya sendiri — tidak pernah dicampur riwayat Rani.
+	const displayHistory = $derived<HistoryDay[]>(
+		isPersonalMode || isDemoMode ? (serverHistory ?? []) : checkin.last7Days
+	);
+	const latestDay = $derived<HistoryDay>(
+		displayHistory[displayHistory.length - 1] ?? {
+			date: isGuestMode ? DEMO_TODAY : serverTodayIso,
+			label: formatShortDate(isGuestMode ? DEMO_TODAY : serverTodayIso),
+			mood,
+			energy,
+			subjectiveStress,
+			sleepHours: 7.0,
+			tags: selectedTags
+		}
+	);
+	const displayDateLabel = $derived(
+		formatIndonesianDate(isGuestMode ? DEMO_TODAY : serverTodayIso)
+	);
+	const updatedTimeBadge = $derived(
+		isPersonalMode || isDemoMode ? serverUpdatedLabel : checkin.today.updatedAt
+	);
+
+	async function refreshServerHistory(syncTodayForm = false): Promise<void> {
+		const res = await fetchCheckins();
+		const todayIso = res.to || getLocalTodayIso();
+		serverTodayIso = todayIso;
+
+		const sorted = [...res.checkins].sort((a, b) => a.checkin_date.localeCompare(b.checkin_date));
+		const mapped = sorted.slice(-7).map(mapApiCheckinToDay);
+		serverHistory = mapped;
+		inspectedIdx = Math.max(0, mapped.length - 1);
+
+		const todayItem = sorted.find((c) => c.checkin_date === todayIso);
+		if (todayItem && syncTodayForm) {
+			mood = Math.min(5, Math.max(1, Math.round(todayItem.mood)));
+			if (todayItem.energy != null) {
+				energy = Math.min(5, Math.max(1, Math.round(todayItem.energy)));
+			}
+			if (todayItem.stress_self != null) {
+				const st = Math.min(5, Math.max(1, Math.round(todayItem.stress_self)));
+				subjectiveStress = st;
+				stressSlider = st;
+			}
+			if (todayItem.sleep_hours != null && Number.isFinite(todayItem.sleep_hours)) {
+				bedTime = deriveBedTimeFromSleep(todayItem.sleep_hours, wakeTime);
+			}
+			note = todayItem.note ?? '';
+			selectedTags = Array.isArray(todayItem.tags) ? [...todayItem.tags] : [];
+			updatedInSession = true;
+			serverUpdatedLabel = formatTimeHHMM(todayItem.updated_at || todayItem.created_at);
+			checkin.saveToday({
+				mood,
+				energy,
+				subjectiveStress,
+				sleepHours: todayItem.sleep_hours ?? sleepCalc.hours,
+				bedTime,
+				wakeTime,
+				tags: [...selectedTags]
+			});
+		} else if (!todayItem && syncTodayForm && usingServerTags) {
+			const validCodes = new Set(activityTags.map((t) => t.code));
+			selectedTags = selectedTags.filter((t) => validCodes.has(t));
+			updatedInSession = false;
+			serverUpdatedLabel = null;
+		}
+	}
+
+	async function hydrateAndLoad() {
+		await auth.hydrate();
+		if (!auth.isAuthenticated) return;
+
+		loadingRemote = true;
+		consentBlocked = false;
+		consentMessage = null;
+
+		const [tagsRes, checkinsRes] = await Promise.allSettled([fetchActivityTags(), fetchCheckins()]);
+
+		if (tagsRes.status === 'fulfilled' && tagsRes.value.length > 0) {
+			activityTags = tagsRes.value;
+			usingServerTags = true;
+			const validCodes = new Set(tagsRes.value.map((t) => t.code));
+			const labelToCode = new Map(tagsRes.value.map((t) => [t.label.toLowerCase(), t.code]));
+			selectedTags = selectedTags
+				.map((t) => (validCodes.has(t) ? t : labelToCode.get(t.toLowerCase())))
+				.filter((t): t is string => Boolean(t));
+		}
+
+		if (checkinsRes.status === 'fulfilled') {
+			const res = checkinsRes.value;
+			const todayIso = res.to || getLocalTodayIso();
+			serverTodayIso = todayIso;
+
+			const sorted = [...res.checkins].sort((a, b) => a.checkin_date.localeCompare(b.checkin_date));
+			const mapped = sorted.slice(-7).map(mapApiCheckinToDay);
+			serverHistory = mapped;
+			inspectedIdx = Math.max(0, mapped.length - 1);
+
+			const todayItem = sorted.find((c) => c.checkin_date === todayIso);
+			if (todayItem) {
+				mood = Math.min(5, Math.max(1, Math.round(todayItem.mood)));
+				if (todayItem.energy != null) {
+					energy = Math.min(5, Math.max(1, Math.round(todayItem.energy)));
+				}
+				if (todayItem.stress_self != null) {
+					const st = Math.min(5, Math.max(1, Math.round(todayItem.stress_self)));
+					subjectiveStress = st;
+					stressSlider = st;
+				}
+				if (todayItem.sleep_hours != null && Number.isFinite(todayItem.sleep_hours)) {
+					bedTime = deriveBedTimeFromSleep(todayItem.sleep_hours, wakeTime);
+				}
+				note = todayItem.note ?? '';
+				selectedTags = Array.isArray(todayItem.tags) ? [...todayItem.tags] : [];
+				updatedInSession = true;
+				serverUpdatedLabel = formatTimeHHMM(todayItem.updated_at || todayItem.created_at);
+				checkin.saveToday({
+					mood,
+					energy,
+					subjectiveStress,
+					sleepHours: todayItem.sleep_hours ?? sleepCalc.hours,
+					bedTime,
+					wakeTime,
+					tags: [...selectedTags]
+				});
+			} else if (usingServerTags) {
+				const validCodes = new Set(activityTags.map((t) => t.code));
+				selectedTags = selectedTags.filter((t) => validCodes.has(t));
+				updatedInSession = false;
+				serverUpdatedLabel = null;
+			}
+		} else if (
+			isApiError(checkinsRes.reason) &&
+			checkinsRes.reason.status === 403 &&
+			(checkinsRes.reason.code === 'CONSENT_REQUIRED' ||
+				checkinsRes.reason.details?.signal === 'checkin_data')
+		) {
+			consentBlocked = true;
+			consentMessage = checkinsRes.reason.message;
+		}
+
+		loadingRemote = false;
+	}
+
+	onMount(() => {
+		void hydrateAndLoad();
+	});
 
 	// State floating window "Riwayat 7 Hari Terakhir" (bisa digeser ke mana saja & di-minimize)
 	let winEl: HTMLElement | undefined = $state();
@@ -90,10 +377,14 @@
 
 	// Efek "Air Tenang": aura warna super lembut yang bergeser sesuai mood (1=hangat amber → 5=sejuk teal)
 	const ambientMoodBg = $derived.by(() => {
-		if (mood <= 1) return 'radial-gradient(60% 50% at 50% 0%, rgba(217, 119, 6, 0.12), transparent 72%)';
-		if (mood === 2) return 'radial-gradient(60% 50% at 50% 0%, rgba(217, 119, 6, 0.08), transparent 72%)';
-		if (mood === 3) return 'radial-gradient(60% 50% at 50% 0%, rgba(2, 132, 199, 0.08), transparent 72%)';
-		if (mood === 4) return 'radial-gradient(60% 50% at 50% 0%, rgba(2, 132, 199, 0.13), transparent 72%)';
+		if (mood <= 1)
+			return 'radial-gradient(60% 50% at 50% 0%, rgba(217, 119, 6, 0.12), transparent 72%)';
+		if (mood === 2)
+			return 'radial-gradient(60% 50% at 50% 0%, rgba(217, 119, 6, 0.08), transparent 72%)';
+		if (mood === 3)
+			return 'radial-gradient(60% 50% at 50% 0%, rgba(2, 132, 199, 0.08), transparent 72%)';
+		if (mood === 4)
+			return 'radial-gradient(60% 50% at 50% 0%, rgba(2, 132, 199, 0.13), transparent 72%)';
 		return 'radial-gradient(60% 50% at 50% 0%, rgba(20, 184, 166, 0.15), transparent 72%)';
 	});
 
@@ -194,6 +485,22 @@
 		return { valid: true, hours, label };
 	});
 
+	let enablingCheckinConsent = $state(false);
+	async function handleEnableCheckinConsent() {
+		if (enablingCheckinConsent) return;
+		enablingCheckinConsent = true;
+		const ok = await consent.saveKeyToApi('checkin', true);
+		enablingCheckinConsent = false;
+		if (ok) {
+			consentBlocked = false;
+			consentMessage = '';
+			toast.push('Izin data check-in diaktifkan.', 'teal');
+			await refreshServerHistory(true);
+		} else {
+			toast.push('Gagal mengaktifkan izin check-in. Coba dari Pusat Privasi.', 'amber');
+		}
+	}
+
 	function toggleTag(tag: string) {
 		if (selectedTags.includes(tag)) {
 			selectedTags = selectedTags.filter((t) => t !== tag);
@@ -202,8 +509,16 @@
 		}
 	}
 
-	function handleSubmit(e: SubmitEvent) {
+	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (auth.isResolving) {
+			errorMsg = 'Tunggu sebentar, sesi akunmu sedang dipulihkan.';
+			return;
+		}
+		if (auth.isPersonalAccount && loadingRemote) {
+			errorMsg = 'Tunggu sebentar, data akunmu sedang dimuat.';
+			return;
+		}
 		if (!mood) {
 			errorMsg = 'Pilih suasana hatimu terlebih dahulu.';
 			return;
@@ -214,6 +529,96 @@
 		}
 		errorMsg = undefined;
 		saving = true;
+
+		if (auth.isAuthenticated) {
+			try {
+				const validSet = new Set(activityTags.map((t) => t.code));
+				const selectedTagCodes = usingServerTags
+					? selectedTags.filter((t) => validSet.has(t))
+					: [...selectedTags];
+
+				const res = await upsertCheckin({
+					mood,
+					energy,
+					stress_self: subjectiveStress,
+					sleep_hours: sleepCalc.hours,
+					note: note.trim() ? note.trim() : undefined,
+					tags: selectedTagCodes
+				});
+
+				checkin.saveToday({
+					mood,
+					energy,
+					subjectiveStress,
+					sleepHours: sleepCalc.hours,
+					bedTime,
+					wakeTime,
+					tags: [...selectedTagCodes]
+				});
+
+				if (res.safety?.active) {
+					safetyStore.setStatus(res.safety);
+					saving = false;
+					toast.push('Kami menyiapkan ruang bantuan tenang untukmu.', 'amber');
+					await goto('/bantuan');
+					return;
+				}
+
+				const savedDay = mapApiCheckinToDay({
+					...res.checkin,
+					checkin_date: res.checkin.checkin_date || serverTodayIso,
+					mood: res.checkin.mood ?? mood,
+					energy: res.checkin.energy ?? energy,
+					stress_self: res.checkin.stress_self ?? subjectiveStress,
+					sleep_hours: res.checkin.sleep_hours ?? sleepCalc.hours,
+					tags: Array.isArray(res.checkin.tags) ? res.checkin.tags : selectedTagCodes
+				});
+
+				// Perbarui riwayat 7 hari secara langsung lalu sinkronkan dari server
+				const existing = serverHistory ?? [];
+				const merged = [...existing.filter((d) => d.date !== savedDay.date), savedDay]
+					.sort((a, b) => a.date.localeCompare(b.date))
+					.slice(-7);
+				serverHistory = merged;
+				serverUpdatedLabel =
+					formatTimeHHMM(res.checkin.updated_at || res.checkin.created_at) ||
+					checkin.today.updatedAt;
+				updatedInSession = true;
+				rippleKey += 1;
+				inspectedIdx = Math.max(0, merged.length - 1);
+
+				try {
+					await refreshServerHistory(false);
+				} catch {
+					// Riwayat lokal hasil simpan tetap dipertahankan bila refresh gagal sementara
+				}
+
+				toast.push(
+					`Check-in tersimpan (tidur ${sleepCalc.label}) dan tren 7 hari diperbarui.`,
+					'teal'
+				);
+			} catch (err) {
+				if (
+					isApiError(err) &&
+					err.status === 403 &&
+					(err.code === 'CONSENT_REQUIRED' || err.details?.signal === 'checkin_data')
+				) {
+					consentBlocked = true;
+					consentMessage = err.message;
+				} else {
+					const msg = isApiError(err)
+						? err.message
+						: 'Gagal menyimpan check-in ke server. Coba lagi sebentar.';
+					errorMsg = msg;
+					toast.push(msg, 'amber');
+				}
+			} finally {
+				saving = false;
+			}
+			return;
+		}
+
+		// Mode tamu (lokal)
 		setTimeout(() => {
 			checkin.saveToday({
 				mood,
@@ -227,8 +632,11 @@
 			saving = false;
 			updatedInSession = true;
 			rippleKey += 1;
-			inspectedIdx = checkin.last7Days.length - 1;
-			toast.push(`Check-in tersimpan (tidur ${sleepCalc.label}) dan tren 7 hari diperbarui.`, 'teal');
+			inspectedIdx = Math.max(0, displayHistory.length - 1);
+			toast.push(
+				`Check-in tersimpan (tidur ${sleepCalc.label}) dan tren 7 hari diperbarui.`,
+				'teal'
+			);
 		}, 280);
 	}
 
@@ -244,20 +652,18 @@
 	const yPos = (v: number) => PAD.top + innerH - ((v - 1) / 4) * innerH;
 
 	const moodPoints = $derived(
-		checkin.last7Days.map((d, i) => ({
-			x: xPos(i, checkin.last7Days.length),
+		displayHistory.map((d, i) => ({
+			x: xPos(i, displayHistory.length),
 			y: yPos(d.mood)
 		}))
 	);
 
 	const moodPath = $derived(
-		moodPoints
-			.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-			.join(' ')
+		moodPoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
 	);
 
 	const moodAreaPath = $derived.by(() => {
-		if (moodPoints.length === 0) return '';
+		if (moodPoints.length < 2) return '';
 		const first = moodPoints[0];
 		const last = moodPoints[moodPoints.length - 1];
 		const baseY = PAD.top + innerH;
@@ -265,17 +671,19 @@
 	});
 
 	const stressPath = $derived(
-		checkin.last7Days
+		displayHistory
 			.map(
 				(d, i) =>
-					`${i === 0 ? 'M' : 'L'} ${xPos(i, checkin.last7Days.length).toFixed(1)} ${yPos(d.subjectiveStress).toFixed(1)}`
+					`${i === 0 ? 'M' : 'L'} ${xPos(i, displayHistory.length).toFixed(1)} ${yPos(d.subjectiveStress).toFixed(1)}`
 			)
 			.join(' ')
 	);
 
-	const inspectedDay = $derived(
-		checkin.last7Days[Math.min(inspectedIdx, checkin.last7Days.length - 1)] ?? checkin.last7Days[0]
+	const safeInspectedIdx = $derived(
+		displayHistory.length > 0 ? Math.min(inspectedIdx, displayHistory.length - 1) : 0
 	);
+	const inspectedDay = $derived(displayHistory[safeInspectedIdx] ?? null);
+	const hitColWidth = $derived(displayHistory.length > 1 ? innerW / displayHistory.length : innerW);
 	const chartGradId = $props.id();
 </script>
 
@@ -296,7 +704,7 @@
 	<!-- Header selaras Stitch -->
 	<header class="relative z-10 flex flex-wrap items-end justify-between gap-3 pt-1">
 		<div>
-			<p class="font-metric text-xs text-ink-3">{formatIndonesianDate(DEMO_TODAY)}</p>
+			<p class="font-metric text-xs text-ink-3">{displayDateLabel}</p>
 			<h1
 				class="font-display mt-1 text-[28px] leading-[34px] font-semibold tracking-[-0.02em] text-balance text-heading sm:text-display"
 			>
@@ -304,12 +712,18 @@
 			</h1>
 		</div>
 
-		{#if updatedInSession && checkin.today.updatedAt}
+		{#if updatedInSession && updatedTimeBadge}
 			<span
 				class="font-metric inline-flex items-center gap-1.5 rounded-full border border-teal/40 bg-teal-subtle px-3.5 py-1.5 text-xs whitespace-nowrap text-teal shadow-soft"
 			>
 				<Clock class="size-3.5 shrink-0" aria-hidden="true" />
-				<span>Diperbarui {checkin.today.updatedAt}</span>
+				<span>Diperbarui {updatedTimeBadge}</span>
+			</span>
+		{:else if loadingRemote}
+			<span
+				class="font-metric inline-flex items-center rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs whitespace-nowrap text-ink-3 shadow-soft"
+			>
+				Memuat riwayat…
 			</span>
 		{:else}
 			<span
@@ -320,6 +734,32 @@
 			</span>
 		{/if}
 	</header>
+
+	{#if consentBlocked}
+		<!-- Strip tenang ketika consent `checkin_data` nonaktif (tetap tampilkan form di bawah) -->
+		<div
+			role="status"
+			class="relative z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber/45 bg-amber-tint/70 px-4 py-3.5"
+		>
+			<div class="flex items-start gap-2.5 text-xs leading-relaxed text-amber-ink sm:text-[13px]">
+				<Lock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+				<span>
+					{consentMessage ||
+						'Izin data check-in sedang nonaktif. Aktifkan terlebih dahulu agar isianmu tersimpan ke server.'}
+				</span>
+			</div>
+			<Button
+				variant="deep"
+				shape="pill"
+				size="md"
+				loading={enablingCheckinConsent}
+				onclick={handleEnableCheckinConsent}
+				class="px-4 text-xs"
+			>
+				Aktifkan izin check-in
+			</Button>
+		</div>
+	{/if}
 
 	<!-- Kartu Formulir Check-in Utama -->
 	<form
@@ -370,7 +810,10 @@
 						</button>
 					{/each}
 				</div>
-				<div class="flex items-center justify-between px-1 text-[11px] text-ink-3" aria-hidden="true">
+				<div
+					class="flex items-center justify-between px-1 text-[11px] text-ink-3"
+					aria-hidden="true"
+				>
 					<span>Rendah</span>
 					<span>Sedang</span>
 					<span>Penuh</span>
@@ -380,7 +823,9 @@
 			<!-- Kanan: Jam tidur semalam (input jam tidur & jam bangun → kalkulasi otomatis) -->
 			<div class="flex flex-col gap-2">
 				<div class="flex items-baseline justify-between gap-2">
-					<span id="sleep-label" class="text-base font-semibold text-heading">Jam tidur semalam</span>
+					<span id="sleep-label" class="text-base font-semibold text-heading">
+						Jam tidur semalam
+					</span>
 					<span
 						class="font-metric text-xs font-semibold {sleepCalc.valid
 							? sleepCalc.hours < 6.5
@@ -435,8 +880,9 @@
 
 				<p class="px-1 text-[11px] text-ink-3">
 					{#if sleepCalc.valid}
-						Total <span class="font-metric font-medium text-ink-2">{formatNumber(sleepCalc.hours, 1)} jam</span> · Baseline
-						personal 7,0 jam
+						Total <span class="font-metric font-medium text-ink-2">
+							{formatNumber(sleepCalc.hours, 1)} jam
+						</span> · Baseline personal 7,0 jam
 					{:else}
 						Masukkan jam tidur dan jam bangun untuk menghitung durasi.
 					{/if}
@@ -447,7 +893,9 @@
 		<!-- 3. Stres yang dirasa (1-5): slider garis dengan dot yang bisa digeser -->
 		<div class="flex flex-col gap-2.5">
 			<div class="flex items-baseline justify-between gap-2">
-				<label for="stress-slider" class="text-base font-semibold text-heading">Stres yang dirasa (1–5)</label>
+				<label for="stress-slider" class="text-base font-semibold text-heading">
+					Stres yang dirasa (1–5)
+				</label>
 				<span class="font-metric text-xs font-semibold {stressTone.text}" aria-live="polite">
 					{currentStress.short} · {subjectiveStress}/5
 				</span>
@@ -460,7 +908,10 @@
 				<!-- Garis track + 5 titik snap + dot kustom yang mengalir halus lalu snap springy -->
 				<div class="group relative flex h-10 items-center select-none">
 					<!-- Garis dasar -->
-					<div class="pointer-events-none absolute inset-x-3 h-1.5 rounded-full bg-border-strong/70" aria-hidden="true">
+					<div
+						class="pointer-events-none absolute inset-x-3 h-1.5 rounded-full bg-border-strong/70"
+						aria-hidden="true"
+					>
 						<!-- Garis aktif -->
 						<div
 							class="h-full rounded-full {stressTone.fill} {draggingStress
@@ -471,7 +922,10 @@
 					</div>
 
 					<!-- 5 titik penanda posisi di sepanjang garis -->
-					<div class="pointer-events-none absolute inset-x-3 flex items-center justify-between" aria-hidden="true">
+					<div
+						class="pointer-events-none absolute inset-x-3 flex items-center justify-between"
+						aria-hidden="true"
+					>
 						{#each stressLevels as item (item.value)}
 							{@const passed = item.value <= subjectiveStress}
 							{@const isCurrent = item.value === subjectiveStress}
@@ -486,7 +940,10 @@
 					</div>
 
 					<!-- Dot geser kustom (mengikuti jari/kursor secara kontinu, snap memantul lembut saat dilepas) -->
-					<div class="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2" aria-hidden="true">
+					<div
+						class="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2"
+						aria-hidden="true"
+					>
 						<div
 							class="stress-thumb-wrap absolute top-1/2 -translate-x-1/2 -translate-y-1/2 {draggingStress
 								? 'is-dragging'
@@ -504,7 +961,9 @@
 
 							<!-- Halo lembut + dot inti -->
 							<span class="stress-halo absolute inset-0 rounded-full"></span>
-							<span class="stress-dot relative block size-[22px] rounded-full border-[3px] border-surface"></span>
+							<span
+								class="stress-dot relative block size-[22px] rounded-full border-[3px] border-surface"
+							></span>
 						</div>
 					</div>
 
@@ -538,11 +997,14 @@
 						<button
 							type="button"
 							onclick={() => setStressStep(item.value)}
-							class="flex cursor-pointer flex-col gap-0.5 py-0.5 text-[11px] transition-colors {i === 0
+							class="flex cursor-pointer flex-col gap-0.5 py-0.5 text-[11px] transition-colors {i ===
+							0
 								? 'items-start text-left'
 								: i === stressLevels.length - 1
 									? 'items-end text-right'
-									: 'items-center text-center'} {active ? `font-semibold ${stressTone.text}` : 'text-ink-3 hover:text-heading'}"
+									: 'items-center text-center'} {active
+								? `font-semibold ${stressTone.text}`
+								: 'text-ink-3 hover:text-heading'}"
 						>
 							<span class="font-metric text-xs">{item.value}</span>
 							<span class="hidden sm:inline">{item.short}</span>
@@ -560,13 +1022,43 @@
 				<span class="hidden font-normal text-ink-3 sm:inline">(Opsional · membantu baca pola)</span>
 			</span>
 			<div class="flex flex-wrap items-center gap-2">
-				{#each CHECKIN_TAGS as tag (tag)}
-					<TagChip selected={selectedTags.includes(tag)} onchange={() => toggleTag(tag)}>
-						{tag}
+				{#each activityTags as tag (tag.code)}
+					<TagChip selected={selectedTags.includes(tag.code)} onchange={() => toggleTag(tag.code)}>
+						{tag.label}
 					</TagChip>
 				{/each}
 			</div>
 		</div>
+
+		<!-- 4b. Catatan singkat (Opsional, terlipat default agar form tetap ringkas 1 layar) -->
+		{#if showNoteField || note.length > 0}
+			<div class="flex flex-col gap-2">
+				<div class="flex items-baseline justify-between gap-2">
+					<label for="checkin-note" class="text-sm font-semibold text-heading">
+						Catatan singkat <span class="font-normal text-ink-3">(Opsional)</span>
+					</label>
+					<span class="font-metric text-[11px] text-ink-3">{note.length}/1000</span>
+				</div>
+				<textarea
+					id="checkin-note"
+					rows={2}
+					maxlength={1000}
+					bind:value={note}
+					placeholder="Tulis singkat hal yang paling terasa hari ini (opsional)..."
+					class="w-full resize-y rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm leading-relaxed text-heading placeholder:text-ink-3 transition-colors focus:border-ocean focus:bg-surface focus:outline-none"
+				></textarea>
+			</div>
+		{:else}
+			<div class="-mt-2">
+				<button
+					type="button"
+					onclick={() => (showNoteField = true)}
+					class="text-xs font-medium text-ocean transition-colors hover:underline underline-offset-4"
+				>
+					+ Tambah catatan singkat (opsional)
+				</button>
+			</div>
+		{/if}
 
 		<!-- 5. Footer kartu + tombol pill deep -->
 		<footer
@@ -595,7 +1087,7 @@
 		aria-label="Riwayat 7 Hari Terakhir"
 		style:left={winPos ? `${winPos.x}px` : undefined}
 		style:top={winPos ? `${winPos.y}px` : undefined}
-		class="fixed z-40 flex flex-col overflow-hidden rounded-2xl border bg-surface/95 backdrop-blur-md transition-[box-shadow,border-color] duration-200 print:static print:w-full print:shadow-none {winPos
+		class="fixed z-40 flex flex-col overflow-hidden rounded-2xl border glass transition-[box-shadow,border-color] duration-200 print:static print:w-full print:shadow-none {winPos
 			? ''
 			: 'top-16 right-3 sm:top-5 sm:right-6'} {winMinimized
 			? 'w-auto max-w-[calc(100vw-1.5rem)]'
@@ -619,18 +1111,14 @@
 		>
 			<div class="flex min-w-0 items-center gap-2">
 				<GripVertical class="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-				<span
-					class="size-2 shrink-0 rounded-full {moodDotColor(checkin.today.mood)}"
-					aria-hidden="true"
+				<span class="size-2 shrink-0 rounded-full {moodDotColor(latestDay.mood)}" aria-hidden="true"
 				></span>
-				<h2 class="truncate text-[13px] font-semibold text-heading">
-					Riwayat 7 Hari Terakhir
-				</h2>
-				{#if winMinimized}
+				<h2 class="truncate text-[13px] font-semibold text-heading">Riwayat 7 Hari Terakhir</h2>
+				{#if winMinimized && displayHistory.length > 0}
 					<span
 						class="font-metric hidden items-center rounded-full border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink-2 sm:inline-flex"
 					>
-						Mood {checkin.today.mood}/5 · {formatNumber(checkin.today.sleepHours, 1)}j
+						Mood {latestDay.mood}/5 · {formatNumber(latestDay.sleepHours, 1)}j
 					</span>
 				{/if}
 			</div>
@@ -651,7 +1139,9 @@
 					type="button"
 					onclick={toggleWindowMinimize}
 					aria-expanded={!winMinimized}
-					aria-label={winMinimized ? 'Buka jendela Riwayat 7 Hari' : 'Minimize jendela Riwayat 7 Hari'}
+					aria-label={winMinimized
+						? 'Buka jendela Riwayat 7 Hari'
+						: 'Minimize jendela Riwayat 7 Hari'}
 					title={winMinimized ? 'Perbesar' : 'Minimize'}
 					class="press inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-ink-2 transition-colors hover:border-border-strong hover:bg-subtle hover:text-heading"
 				>
@@ -669,227 +1159,258 @@
 				transition:slide={{ duration: motionSafe(DURATION.drawer), easing: cubicOut }}
 				class="flex max-h-[min(68dvh,500px)] flex-col gap-3.5 overflow-y-auto p-4"
 			>
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<p class="text-[11px] text-ink-3">Klik titik atau hari di bawah untuk inspeksi</p>
-					<div class="flex items-center gap-3 text-[11px] text-ink-2">
-						<span class="inline-flex items-center gap-1.5">
-							<span class="h-0.5 w-3.5 rounded-full bg-teal"></span>
-							Mood
-						</span>
-						<span class="inline-flex items-center gap-1.5">
-							<span class="h-0.5 w-3.5 border-t-2 border-dashed border-amber"></span>
-							Stres
-						</span>
-					</div>
-				</div>
-
-				<!-- Grafik tren 7 hari interaktif dengan .anim-draw & area lembut -->
-				<div class="w-full overflow-hidden rounded-xl border border-border bg-canvas/70 px-1.5 pt-1.5 pb-1">
-					<svg
-						viewBox="0 0 {W} {H}"
-						class="h-auto w-full select-none"
-						role="img"
-						aria-label="Tren 7 hari terakhir: mood hari ini {checkin.today.mood} dari 5, stres subjektif {checkin.today.subjectiveStress} dari 5, tidur {formatNumber(checkin.today.sleepHours, 1)} jam."
+				{#if displayHistory.length === 0}
+					<p
+						class="rounded-xl border border-border bg-canvas/70 px-3.5 py-4 text-center text-xs leading-relaxed text-ink-2"
 					>
-						<defs>
-							<linearGradient id="{chartGradId}-mood" x1="0" y1="0" x2="0" y2="1">
-								<stop offset="0%" stop-color="var(--teal)" stop-opacity="0.22" />
-								<stop offset="100%" stop-color="var(--teal)" stop-opacity="0" />
-							</linearGradient>
-						</defs>
-
-						<!-- Garis grid 1, 3, 5 -->
-						{#each [1, 3, 5] as t (t)}
-							<line
-								x1={PAD.left}
-								y1={yPos(t)}
-								x2={W - PAD.right}
-								y2={yPos(t)}
-								stroke="var(--border)"
-								stroke-width="1"
-							/>
-							<text
-								x={PAD.left - 8}
-								y={yPos(t) + 4}
-								text-anchor="end"
-								fill="var(--ink-3)"
-								font-size="11"
-								class="font-metric"
-							>
-								{t}
-							</text>
-						{/each}
-
-						<!-- Garis panduan hari terpilih -->
-						{#if checkin.last7Days[inspectedIdx]}
-							{@const activeX = xPos(inspectedIdx, checkin.last7Days.length)}
-							<line
-								x1={activeX}
-								y1={PAD.top - 4}
-								x2={activeX}
-								y2={PAD.top + innerH}
-								stroke="var(--ocean)"
-								stroke-opacity="0.35"
-								stroke-width="1.5"
-								stroke-dasharray="3 3"
-							/>
-						{/if}
-
-						<!-- Area lembut di bawah garis Mood -->
-						<path d={moodAreaPath} fill="url(#{chartGradId}-mood)" />
-
-						<!-- Garis Mood & Stres dengan animasi draw -->
-						<path
-							d={moodPath}
-							fill="none"
-							stroke="var(--teal)"
-							stroke-width="2.5"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							class="anim-draw"
-							style="--len: 900"
-						/>
-						<path
-							d={stressPath}
-							fill="none"
-							stroke="var(--amber)"
-							stroke-width="2"
-							stroke-dasharray="5 4"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						/>
-
-						<!-- Titik data & area interaksi per hari -->
-						{#each checkin.last7Days as d, i (d.date)}
-							{@const cx = xPos(i, checkin.last7Days.length)}
-							{@const cyMood = yPos(d.mood)}
-							{@const cyStress = yPos(d.subjectiveStress)}
-							{@const isSelected = i === inspectedIdx}
-
-							{#if isSelected}
-								<circle cx={cx} cy={cyMood} r="9" fill="var(--teal)" fill-opacity="0.16" />
-								<circle cx={cx} cy={cyStress} r="8" fill="var(--amber)" fill-opacity="0.14" />
-							{/if}
-
-							<circle
-								{cx}
-								cy={cyMood}
-								r={isSelected ? 5 : 3.5}
-								fill="var(--surface)"
-								stroke="var(--teal)"
-								stroke-width={isSelected ? 2.5 : 2}
-							/>
-							<rect
-								x={cx - (isSelected ? 4 : 3)}
-								y={cyStress - (isSelected ? 4 : 3)}
-								width={isSelected ? 8 : 6}
-								height={isSelected ? 8 : 6}
-								rx="1.5"
-								fill="var(--surface)"
-								stroke="var(--amber)"
-								stroke-width={isSelected ? 2.25 : 2}
-							/>
-							<text
-								x={cx}
-								y={H - 6}
-								text-anchor="middle"
-								fill={isSelected ? 'var(--heading)' : 'var(--ink-3)'}
-								font-size="11"
-								font-weight={isSelected ? '600' : '400'}
-								class="font-metric"
-							>
-								{d.label}
-							</text>
-
-							<!-- Kolom hit interaktif untuk hover & klik -->
-							<rect
-								x={cx - innerW / 14}
-								y={PAD.top - 8}
-								width={innerW / 7}
-								height={innerH + 30}
-								fill="transparent"
-								role="button"
-								tabindex="0"
-								aria-label="Inspeksi {d.label}: Mood {d.mood}/5, Stres {d.subjectiveStress}/5, Tidur {formatNumber(d.sleepHours, 1)} jam"
-								class="cursor-pointer outline-none"
-								onmouseenter={() => (inspectedIdx = i)}
-								onclick={() => (inspectedIdx = i)}
-								onfocus={() => (inspectedIdx = i)}
-								onkeydown={(e) => {
-									if (e.key === 'Enter' || e.key === ' ') {
-										e.preventDefault();
-										inspectedIdx = i;
-									}
-								}}
-							/>
-						{/each}
-					</svg>
-				</div>
-
-				<!-- Panel inspeksi hari terpilih -->
-				{#if inspectedDay}
-					<div
-						class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-subtle/60 px-3 py-2 text-[11px]"
-					>
-						<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-							<span class="font-metric font-semibold text-heading">
-								{inspectedDay.label}
-								{#if inspectedIdx === checkin.last7Days.length - 1}
-									<span class="text-ocean">(Hari ini)</span>
-								{/if}
+						Belum ada riwayat check-in di akun ini. Simpan check-in pertamamu hari ini untuk mulai
+						merekam tren 7 hari.
+					</p>
+				{:else}
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<p class="text-[11px] text-ink-3">Klik titik atau hari di bawah untuk inspeksi</p>
+						<div class="flex items-center gap-3 text-[11px] text-ink-2">
+							<span class="inline-flex items-center gap-1.5">
+								<span class="h-0.5 w-3.5 rounded-full bg-teal"></span>
+								Mood
 							</span>
-							<span class="text-ink-3">·</span>
-							<span class="font-metric text-ink-2">
-								Mood <strong class="text-teal">{inspectedDay.mood}/5</strong>
-							</span>
-							<span class="text-ink-3">·</span>
-							<span class="font-metric text-ink-2">
-								Stres <strong class="text-amber-ink">{inspectedDay.subjectiveStress}/5</strong>
-							</span>
-							<span class="text-ink-3">·</span>
-							<span class="font-metric text-ink-2">
-								Tidur <strong class="text-heading">{formatNumber(inspectedDay.sleepHours, 1)}j</strong>
+							<span class="inline-flex items-center gap-1.5">
+								<span class="h-0.5 w-3.5 border-t-2 border-dashed border-amber"></span>
+								Stres
 							</span>
 						</div>
+					</div>
 
-						{#if inspectedDay.tags.length > 0}
-							<div class="flex flex-wrap items-center gap-1">
-								{#each inspectedDay.tags.slice(0, 2) as t (t)}
-									<span class="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] text-ink-2">
-										{t}
-									</span>
-								{/each}
+					<!-- Grafik tren 7 hari interaktif dengan .anim-draw & area lembut -->
+					<div
+						class="w-full overflow-hidden rounded-xl border border-border bg-canvas/70 px-1.5 pt-1.5 pb-1"
+					>
+						<svg
+							viewBox="0 0 {W} {H}"
+							class="h-auto w-full select-none"
+							role="img"
+							aria-label="Tren 7 hari terakhir: mood terbaru {latestDay.mood} dari 5, stres subjektif {latestDay.subjectiveStress} dari 5, tidur {formatNumber(
+								latestDay.sleepHours,
+								1
+							)} jam."
+						>
+							<defs>
+								<linearGradient id="{chartGradId}-mood" x1="0" y1="0" x2="0" y2="1">
+									<stop offset="0%" stop-color="var(--teal)" stop-opacity="0.22" />
+									<stop offset="100%" stop-color="var(--teal)" stop-opacity="0" />
+								</linearGradient>
+							</defs>
+
+							<!-- Garis grid 1, 3, 5 -->
+							{#each [1, 3, 5] as t (t)}
+								<line
+									x1={PAD.left}
+									y1={yPos(t)}
+									x2={W - PAD.right}
+									y2={yPos(t)}
+									stroke="var(--border)"
+									stroke-width="1"
+								/>
+								<text
+									x={PAD.left - 8}
+									y={yPos(t) + 4}
+									text-anchor="end"
+									fill="var(--ink-3)"
+									font-size="11"
+									class="font-metric"
+								>
+									{t}
+								</text>
+							{/each}
+
+							<!-- Garis panduan hari terpilih -->
+							{#if displayHistory[safeInspectedIdx]}
+								{@const activeX = xPos(safeInspectedIdx, displayHistory.length)}
+								<line
+									x1={activeX}
+									y1={PAD.top - 4}
+									x2={activeX}
+									y2={PAD.top + innerH}
+									stroke="var(--ocean)"
+									stroke-opacity="0.35"
+									stroke-width="1.5"
+									stroke-dasharray="3 3"
+								/>
+							{/if}
+
+							<!-- Area lembut di bawah garis Mood -->
+							{#if moodAreaPath}
+								<path d={moodAreaPath} fill="url(#{chartGradId}-mood)" />
+							{/if}
+
+							<!-- Garis Mood & Stres dengan animasi draw -->
+							{#if displayHistory.length > 1}
+								<path
+									d={moodPath}
+									fill="none"
+									stroke="var(--teal)"
+									stroke-width="2.5"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									class="anim-draw"
+									style="--len: 900"
+								/>
+								<path
+									d={stressPath}
+									fill="none"
+									stroke="var(--amber)"
+									stroke-width="2"
+									stroke-dasharray="5 4"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							{/if}
+
+							<!-- Titik data & area interaksi per hari -->
+							{#each displayHistory as d, i (d.date)}
+								{@const cx = xPos(i, displayHistory.length)}
+								{@const cyMood = yPos(d.mood)}
+								{@const cyStress = yPos(d.subjectiveStress)}
+								{@const isSelected = i === safeInspectedIdx}
+
+								{#if isSelected}
+									<circle {cx} cy={cyMood} r="9" fill="var(--teal)" fill-opacity="0.16" />
+									<circle {cx} cy={cyStress} r="8" fill="var(--amber)" fill-opacity="0.14" />
+								{/if}
+
+								<circle
+									{cx}
+									cy={cyMood}
+									r={isSelected ? 5 : 3.5}
+									fill="var(--surface)"
+									stroke="var(--teal)"
+									stroke-width={isSelected ? 2.5 : 2}
+								/>
+								<rect
+									x={cx - (isSelected ? 4 : 3)}
+									y={cyStress - (isSelected ? 4 : 3)}
+									width={isSelected ? 8 : 6}
+									height={isSelected ? 8 : 6}
+									rx="1.5"
+									fill="var(--surface)"
+									stroke="var(--amber)"
+									stroke-width={isSelected ? 2.25 : 2}
+								/>
+								<text
+									x={cx}
+									y={H - 6}
+									text-anchor="middle"
+									fill={isSelected ? 'var(--heading)' : 'var(--ink-3)'}
+									font-size="11"
+									font-weight={isSelected ? '600' : '400'}
+									class="font-metric"
+								>
+									{d.label}
+								</text>
+
+								<!-- Kolom hit interaktif untuk hover & klik -->
+								<rect
+									x={cx - hitColWidth / 2}
+									y={PAD.top - 8}
+									width={hitColWidth}
+									height={innerH + 30}
+									fill="transparent"
+									role="button"
+									tabindex="0"
+									aria-label="Inspeksi {d.label}: Mood {d.mood}/5, Stres {d.subjectiveStress}/5, Tidur {formatNumber(
+										d.sleepHours,
+										1
+									)} jam"
+									class="cursor-pointer outline-none"
+									onmouseenter={() => (inspectedIdx = i)}
+									onclick={() => (inspectedIdx = i)}
+									onfocus={() => (inspectedIdx = i)}
+									onkeydown={(e) => {
+										if (e.key === 'Enter' || e.key === ' ') {
+											e.preventDefault();
+											inspectedIdx = i;
+										}
+									}}
+								/>
+							{/each}
+						</svg>
+					</div>
+
+					<!-- Panel inspeksi hari terpilih -->
+					{#if inspectedDay}
+						<div
+							class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-subtle/60 px-3 py-2 text-[11px]"
+						>
+							<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+								<span class="font-metric font-semibold text-heading">
+									{inspectedDay.label}
+									{#if safeInspectedIdx === displayHistory.length - 1 && inspectedDay.date === (auth.isAuthenticated ? serverTodayIso : DEMO_TODAY)}
+										<span class="text-ocean">(Hari ini)</span>
+									{/if}
+								</span>
+								<span class="text-ink-3">·</span>
+								<span class="font-metric text-ink-2">
+									Mood <strong class="text-teal">{inspectedDay.mood}/5</strong>
+								</span>
+								<span class="text-ink-3">·</span>
+								<span class="font-metric text-ink-2">
+									Stres <strong class="text-amber-ink">{inspectedDay.subjectiveStress}/5</strong>
+								</span>
+								<span class="text-ink-3">·</span>
+								<span class="font-metric text-ink-2">
+									Tidur <strong class="text-heading">
+										{formatNumber(inspectedDay.sleepHours, 1)}j
+									</strong>
+								</span>
 							</div>
-						{/if}
+
+							{#if inspectedDay.tags.length > 0}
+								<div class="flex flex-wrap items-center gap-1">
+									{#each inspectedDay.tags.slice(0, 2) as t (t)}
+										<span
+											class="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] text-ink-2"
+										>
+											{getTagLabel(t)}
+										</span>
+									{/each}
+								</div>
+							{/if}
+						</div>
+					{/if}
+
+					<!-- Strip kartu harian -->
+					<div
+						class="grid gap-1"
+						style="grid-template-columns: repeat({Math.max(
+							1,
+							displayHistory.length
+						)}, minmax(0, 1fr));"
+					>
+						{#each displayHistory as d, i (d.date)}
+							{@const active = i === safeInspectedIdx}
+							<button
+								type="button"
+								onmouseenter={() => (inspectedIdx = i)}
+								onclick={() => (inspectedIdx = i)}
+								aria-pressed={active}
+								class="press flex cursor-pointer flex-col items-center gap-1 rounded-xl border px-0.5 py-2 transition-colors duration-[var(--dur-state)] {active
+									? 'border-ocean bg-subtle'
+									: 'border-border bg-canvas hover:border-border-strong'}"
+							>
+								<span class="text-[10px] font-medium {active ? 'text-heading' : 'text-ink-3'}">
+									{shortWeekday(d.date)}
+								</span>
+								<span
+									class="size-2 rounded-full {moodDotColor(d.mood)}"
+									title="Mood: {moodLabels[d.mood - 1] ?? d.mood}"
+								></span>
+								<span class="font-metric text-[10px] font-medium text-heading">
+									{formatNumber(d.sleepHours, 1)}j
+								</span>
+							</button>
+						{/each}
 					</div>
 				{/if}
-
-				<!-- Strip 7 kartu harian -->
-				<div class="grid grid-cols-7 gap-1">
-					{#each checkin.last7Days as d, i (d.date)}
-						{@const active = i === inspectedIdx}
-						<button
-							type="button"
-							onmouseenter={() => (inspectedIdx = i)}
-							onclick={() => (inspectedIdx = i)}
-							aria-pressed={active}
-							class="press flex cursor-pointer flex-col items-center gap-1 rounded-xl border px-0.5 py-2 transition-colors duration-[var(--dur-state)] {active
-								? 'border-ocean bg-subtle'
-								: 'border-border bg-canvas hover:border-border-strong'}"
-						>
-							<span class="text-[10px] font-medium {active ? 'text-heading' : 'text-ink-3'}">
-								{shortWeekday(d.date)}
-							</span>
-							<span
-								class="size-2 rounded-full {moodDotColor(d.mood)}"
-								title="Mood: {moodLabels[d.mood - 1] ?? d.mood}"
-							></span>
-							<span class="font-metric text-[10px] font-medium text-heading">
-								{formatNumber(d.sleepHours, 1)}j
-							</span>
-						</button>
-					{/each}
-				</div>
 			</div>
 		{/if}
 	</aside>

@@ -4,11 +4,17 @@
 	/** Kata miring beraksen khas Stitch (mis. *burnout*, *Rani.*). */
 	type Props = {
 		children: Snippet;
-		tone?: 'ocean' | 'amber';
+		tone?: 'ocean' | 'amber' | 'amber-ink';
 		class?: string;
 	};
 
 	let { children, tone = 'ocean', class: className = '' }: Props = $props();
+
+	const toneClass: Record<NonNullable<Props['tone']>, string> = {
+		ocean: 'text-ocean',
+		amber: 'text-[#FDE68A]',
+		'amber-ink': 'text-amber-ink'
+	};
 </script>
 
-<em class="font-normal italic {tone === 'ocean' ? 'text-ocean' : 'text-[#FDE68A]'} {className}">{@render children()}</em>
+<em class="font-normal italic {toneClass[tone]} {className}">{@render children()}</em>

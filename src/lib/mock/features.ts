@@ -1,7 +1,8 @@
 import { INDONESIA_HOTLINES, SAFETY_HOTLINE } from '#lib/config/safety.js';
 
 export interface ConsentMeta {
-	key: 'typing' | 'tabSwitch' | 'idle' | 'checkin';
+	key: 'typing' | 'tabSwitch' | 'idle' | 'scroll' | 'checkin' | 'coachLlm';
+	apiSignal: string;
 	label: string;
 	description: string;
 	collected: string;
@@ -11,31 +12,51 @@ export interface ConsentMeta {
 export const CONSENT_ITEMS: ConsentMeta[] = [
 	{
 		key: 'typing',
-		label: 'Screen time dan jeda',
-		description: 'Menghitung durasi screen time harian, rasio koreksi, dan median jeda per 5 menit di Focus Room.',
-		collected: 'Durasi screen time (jam), rasio koreksi, durasi jeda (ms)',
+		apiSignal: 'typing_dynamics',
+		label: 'Dinamika ketik & jeda',
+		description: 'Menghitung kecepatan ketik (WPM), rasio koreksi, dan median jeda per 5 menit di Focus Room.',
+		collected: 'Angka WPM, rasio koreksi, durasi jeda (ms)',
 		neverCollected: 'Huruf, kata, kalimat, atau isi catatan yang kamu ketik'
 	},
 	{
 		key: 'tabSwitch',
-		label: 'Frekuensi pindah tab',
-		description: 'Menghitung berapa kali tab Focus Room ditinggalkan dalam jendela 5 menit.',
-		collected: 'Jumlah kejadian pindah tab',
+		apiSignal: 'tab_activity',
+		label: 'Frekuensi pindah tab & waktu aktif',
+		description: 'Menghitung berapa kali tab ditinggalkan dan durasi sesi aktif tanpa mencatat tujuan situs.',
+		collected: 'Jumlah pindah tab & durasi sesi aktif',
 		neverCollected: 'URL, judul halaman, atau nama situs yang kamu buka'
 	},
 	{
 		key: 'idle',
+		apiSignal: 'idle_activity',
 		label: 'Proporsi waktu idle',
 		description: 'Mengukur porsi waktu tanpa interaksi selama sesi fokus untuk membedakan jeda istirahat dan kelelahan.',
 		collected: 'Persentase waktu tanpa input',
 		neverCollected: 'Tangkapan layar, kamera, atau mikrofon'
 	},
 	{
+		key: 'scroll',
+		apiSignal: 'scroll_activity',
+		label: 'Kecepatan gulir (scroll)',
+		description: 'Opsional — mencatat kecepatan rata-rata gulir di Focus Room sebagai sinyal tambahan ritme baca.',
+		collected: 'Angka kecepatan gulir rata-rata',
+		neverCollected: 'Konten halaman atau posisi teks yang dibaca'
+	},
+	{
 		key: 'checkin',
+		apiSignal: 'checkin_data',
 		label: 'Check-in harian',
 		description: 'Menyimpan skala mood, energi, stres subjektif, jam tidur, dan tag konteks yang kamu isi secara sadar.',
 		collected: 'Skor 1–5, durasi tidur, dan tag pilihan',
 		neverCollected: 'Data lokasi atau kontak pribadi'
+	},
+	{
+		key: 'coachLlm',
+		apiSignal: 'coach_llm',
+		label: 'Ringkasan angka untuk Coach AI',
+		description: 'Mengizinkan ringkasan angka agregat (dan pesan yang kamu kirim di chat) diproses oleh Coach AI.',
+		collected: 'Skor stres/fokus, deviasi baseline, dan pesan chat refleksi',
+		neverCollected: 'Nama, email, catatan Focus Room, atau data mentah'
 	}
 ];
 

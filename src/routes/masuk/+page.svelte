@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ArrowLeft, ArrowRight, CircleAlert, Sun, Moon, Monitor } from '@lucide/svelte';
+	import { onMount } from 'svelte';
+	import { ArrowLeft, ArrowRight, CircleAlert, LogOut, Sun, Moon, Monitor } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
@@ -7,23 +8,36 @@
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import TextField from '#lib/components/ui/TextField.svelte';
-	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
-	import { consent } from '#lib/stores/consent.svelte.js';
+	import { isApiError } from '#lib/api/client.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { safeNextPath } from '#lib/utils/navigation.js';
 
 	let tab = $state<'masuk' | 'daftar'>('masuk');
 	let name = $state('');
 	let email = $state('');
 	let password = $state('');
 	let submitting = $state(false);
+	let startingDemo = $state(false);
+	let loggingOut = $state(false);
 	let touched = $state(false);
 	let formError = $state<string | undefined>(undefined);
+	let showSwitchToLoginHint = $state(false);
 
 	const qaError = $derived(page.url.searchParams.get('state') === 'error');
+	const nextPath = $derived(safeNextPath(page.url.searchParams.get('next')));
 	const displayError = $derived(
 		formError ?? (qaError ? 'Email atau kata sandi belum cocok. Periksa kembali lalu coba lagi.' : undefined)
 	);
+
+	onMount(() => {
+		const tabParam = page.url.searchParams.get('tab');
+		if (tabParam === 'daftar' || tabParam === 'register') {
+			tab = 'daftar';
+		}
+		void auth.hydrate();
+	});
 
 	const nameErr = $derived(
 		touched && tab === 'daftar' && name.trim().length < 2 ? 'Masukkan nama panggilanmu.' : undefined
@@ -33,7 +47,13 @@
 			? 'Format email belum sesuai, contoh: rani@mail.com.'
 			: undefined
 	);
-	const passErr = $derived(touched && password.length < 8 ? 'Kata sandi minimal 8 karakter.' : undefined);
+	const passErr = $derived(
+		touched && (password.length < 8 || new TextEncoder().encode(password).length > 72)
+			? password.length < 8
+				? 'Kata sandi minimal 8 karakter.'
+				: 'Kata sandi maksimal 72 byte.'
+			: undefined
+	);
 
 	const themeCycle: ThemeChoice[] = ['light', 'dark', 'system'];
 	function nextTheme() {
@@ -45,31 +65,100 @@
 		tab = next;
 		touched = false;
 		formError = undefined;
+		showSwitchToLoginHint = false;
 	}
 
-	function handleSubmit(e: SubmitEvent) {
+	function formatApiAuthError(err: unknown, mode: 'masuk' | 'daftar' | 'demo'): string {
+		if (!isApiError(err)) {
+			return 'Terjadi kendala sementara. Coba beberapa saat lagi.';
+		}
+		if (err.code === 'EMAIL_TAKEN' || err.status === 409) {
+			showSwitchToLoginHint = true;
+			return 'Email ini sudah terdaftar. Silakan masuk dengan akunmu.';
+		}
+		if (err.code === 'UNAUTHORIZED' || err.status === 401) {
+			return 'Email atau kata sandi belum cocok. Periksa kembali lalu coba lagi.';
+		}
+		if (err.code === 'RATE_LIMITED' || err.status === 429) {
+			return mode === 'demo'
+				? 'Permintaan Mode Demo sedang dibatasi sementara. Tunggu sekitar satu menit lalu coba lagi.'
+				: 'Terlalu banyak percobaan dalam satu menit. Tunggu sebentar lalu coba lagi.';
+		}
+		if (err.code === 'VALIDATION_ERROR' || err.status === 400) {
+			if (err.details) {
+				const firstDetail = Object.values(err.details).find(
+					(v): v is string => typeof v === 'string' && v.trim().length > 0
+				);
+				if (firstDetail) return firstDetail;
+			}
+			return err.message || 'Periksa kembali isian formulir kamu.';
+		}
+		if (err.code === 'NETWORK_ERROR') {
+			return err.message;
+		}
+		return err.message || 'Permintaan gagal diproses oleh server Mindscape.';
+	}
+
+	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (submitting || startingDemo) return;
 		touched = true;
 		formError = undefined;
+		showSwitchToLoginHint = false;
 		if (nameErr || emailErr || passErr) return;
 
 		submitting = true;
-		setTimeout(() => {
-			submitting = false;
+		try {
 			if (tab === 'daftar') {
-				toast.push('Akun siap. Atur izin privasimu terlebih dahulu.', 'teal');
-				goto('/onboarding');
+				await auth.register({
+					displayName: name.trim(),
+					email: email.trim(),
+					password
+				});
+				toast.push('Akun berhasil dibuat. Atur izin privasimu terlebih dahulu.', 'teal');
+				await goto(`/onboarding?next=${encodeURIComponent(nextPath)}`);
 			} else {
-				toast.push('Selamat datang kembali di Mindscape.', 'teal');
-				goto('/app');
+				const profile = await auth.login({
+					email: email.trim(),
+					password
+				});
+				toast.push(`Selamat datang kembali, ${profile.displayName}.`, 'teal');
+				await goto(nextPath);
 			}
-		}, 450);
+		} catch (err) {
+			formError = formatApiAuthError(err, tab);
+		} finally {
+			submitting = false;
+		}
 	}
 
-	function startDemo() {
-		baselineStatus.restoreDemo();
-		consent.enableDemo();
-		goto('/app');
+	async function startDemo() {
+		if (startingDemo || submitting) return;
+		formError = undefined;
+		showSwitchToLoginHint = false;
+		startingDemo = true;
+		try {
+			await auth.startDemo();
+			toast.push('Sesi Mode Demo 30 hari siap digunakan.', 'teal');
+			await goto(nextPath);
+		} catch (err) {
+			formError = formatApiAuthError(err, 'demo');
+		} finally {
+			startingDemo = false;
+		}
+	}
+
+	async function handleSignOut() {
+		if (loggingOut) return;
+		loggingOut = true;
+		try {
+			await auth.logout();
+			toast.push('Kamu sudah keluar dari sesi.', 'neutral');
+		} catch (err) {
+			formError = formatApiAuthError(err, 'masuk');
+		} finally {
+			loggingOut = false;
+		}
 	}
 </script>
 
@@ -173,6 +262,31 @@
 				{/if}
 			</h1>
 
+			{#if auth.isAuthenticated && auth.user}
+				<div
+					class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal/35 bg-teal-subtle/80 px-3.5 py-2.5 text-xs text-ink"
+				>
+					<span>
+						Masuk sebagai <strong class="font-semibold text-heading">{auth.user.displayName}</strong>
+						{#if auth.user.isDemo}
+							<span class="font-metric text-teal">(Demo)</span>
+						{/if}
+					</span>
+					<div class="flex items-center gap-2">
+						<a href={nextPath} class="font-semibold text-ocean hover:underline">Lanjut</a>
+						<button
+							type="button"
+							disabled={loggingOut}
+							onclick={handleSignOut}
+							class="inline-flex items-center gap-1 font-medium text-ink-2 hover:text-heading disabled:opacity-50"
+						>
+							<LogOut class="size-3.5" aria-hidden="true" />
+							<span>Keluar</span>
+						</button>
+					</div>
+				</div>
+			{/if}
+
 			<form onsubmit={handleSubmit} novalidate class="flex flex-col gap-4">
 				{#if displayError}
 					<div
@@ -180,7 +294,18 @@
 						class="flex items-start gap-2.5 rounded-xl border border-amber/50 bg-amber-tint p-3 text-sm text-amber-ink"
 					>
 						<CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-						<p>{displayError}</p>
+						<div class="space-y-1.5">
+							<p>{displayError}</p>
+							{#if showSwitchToLoginHint && tab === 'daftar'}
+								<button
+									type="button"
+									onclick={() => switchTab('masuk')}
+									class="text-xs font-semibold text-heading underline underline-offset-4"
+								>
+									Pindah ke tab Masuk
+								</button>
+							{/if}
+						</div>
 					</div>
 				{/if}
 
@@ -230,10 +355,12 @@
 				variant="outline"
 				shape="pill"
 				block
+				loading={startingDemo}
+				disabled={submitting}
 				onclick={startDemo}
 				class="bg-surface/70 backdrop-blur-sm hover:border-ocean/40 hover:bg-surface"
 			>
-				Coba Mode Demo
+				{startingDemo ? 'Menyiapkan data demo…' : 'Coba Mode Demo'}
 			</Button>
 		</section>
 

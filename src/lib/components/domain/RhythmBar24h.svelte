@@ -134,8 +134,8 @@
 
 <Card padding="lg" class="flex flex-col gap-6 rounded-2xl {className}">
 	<!-- Header + Legend + Toggle 06–23 / 24 jam -->
-	<div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-		<div class="space-y-0.5">
+	<div class="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+		<div class="min-w-0 space-y-0.5">
 			<h2 class="font-display text-headline-md font-medium text-heading">
 				Peta ritme fokus harian ({range === 'aktif' ? '06:00 – 23:00' : '00:00 – 23:00'})
 			</h2>
@@ -144,11 +144,11 @@
 			</p>
 		</div>
 
-		<div class="flex flex-wrap items-center gap-4">
-			<div class="flex flex-wrap items-center gap-3.5 text-xs font-medium text-ink-2">
+		<div class="flex shrink-0 flex-wrap items-center gap-3">
+			<div class="flex flex-wrap items-center gap-3 text-xs font-medium whitespace-nowrap text-ink-2">
 				<span class="inline-flex items-center gap-1.5">
 					<span class="size-2.5 rounded-full bg-ocean"></span>
-					Jam produktif{peakLegendSuffix}
+					Jam emas{peakLegendSuffix}
 				</span>
 				<span class="inline-flex items-center gap-1.5">
 					<span class="size-2.5 rounded-full bg-border-strong"></span>
@@ -163,7 +163,7 @@
 			<div
 				role="tablist"
 				aria-label="Rentang jam peta ritme"
-				class="inline-flex rounded-full border border-border bg-canvas p-0.5 text-xs"
+				class="inline-flex shrink-0 rounded-full border border-border bg-canvas p-0.5 text-xs"
 			>
 				<button
 					type="button"

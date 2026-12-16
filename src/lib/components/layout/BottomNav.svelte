@@ -5,7 +5,7 @@
 
 <nav
 	aria-label="Navigasi bawah"
-	class="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-5 border-t border-border bg-surface px-1 sm:hidden print:hidden"
+	class="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-5 border-t glass px-1 sm:hidden print:hidden"
 >
 	{#each MOBILE_NAV as item (item.href)}
 		{@const active = isNavActive(item, page.url.pathname)}

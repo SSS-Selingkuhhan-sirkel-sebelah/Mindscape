@@ -1,26 +1,39 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { ArrowRight, CheckCircle2, ShieldCheck } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
 	import ConsentList from '#lib/components/domain/ConsentList.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { consent } from '#lib/stores/consent.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { reveal } from '#lib/utils/reveal.js';
+	import { safeNextPath } from '#lib/utils/navigation.js';
 	import type { ConsentState } from '#lib/types/domain.js';
 
-	// Privacy-by-default: 4 toggle semua mati di awal pada Onboarding.
-	let draft = $state<ConsentState>({
+	const ALL_OFF: ConsentState = {
 		typing: false,
 		tabSwitch: false,
 		idle: false,
-		checkin: false
-	});
+		scroll: false,
+		checkin: false,
+		coachLlm: false
+	};
+
+	// Privacy-by-default: 6 toggle semua mati di awal pada Onboarding.
+	let draft = $state<ConsentState>({ ...ALL_OFF });
 
 	const enabledCount = $derived(Object.values(draft).filter(Boolean).length);
-	const allEnabled = $derived(enabledCount === 4);
+	const allEnabled = $derived(enabledCount === 6);
+	const nextPath = $derived(safeNextPath(page.url.searchParams.get('next')));
+
+	onMount(() => {
+		void auth.hydrate();
+	});
 
 	function handleChange(key: keyof ConsentState, next: boolean) {
 		draft = { ...draft, [key]: next };
@@ -32,25 +45,57 @@
 			typing: next,
 			tabSwitch: next,
 			idle: next,
-			checkin: next
+			scroll: next,
+			checkin: next,
+			coachLlm: next
 		};
 	}
 
-	function saveAndContinue() {
-		consent.setAll(draft);
-		toast.push(
-			enabledCount > 0
-				? `${enabledCount} izin sinyal diaktifkan.`
-				: 'Semua izin dimatikan. Kamu bisa mengubahnya kapan saja.',
-			'teal'
-		);
-		goto('/app');
+	let savingAction = $state<'save' | 'skip' | null>(null);
+	const isSaving = $derived(savingAction !== null);
+
+	async function persistConsents(next: ConsentState): Promise<boolean> {
+		if (auth.isAuthenticated) {
+			return consent.saveAllToApi(next);
+		}
+		consent.setAll(next);
+		return true;
 	}
 
-	function skipAll() {
-		consent.disableAll();
-		toast.push('Semua izin dimatikan untuk saat ini.', 'neutral');
-		goto('/app');
+	async function saveAndContinue() {
+		if (isSaving) return;
+		savingAction = 'save';
+		const snapshot: ConsentState = { ...draft };
+		const synced = await persistConsents(snapshot);
+		savingAction = null;
+		if (!synced) {
+			toast.push(
+				'Pilihan disimpan sementara di perangkat ini. Kamu bisa menyinkronkannya kembali di Pusat Privasi.',
+				'amber'
+			);
+		} else {
+			toast.push(
+				enabledCount > 0
+					? `${enabledCount} dari 6 izin sinyal diaktifkan.`
+					: 'Semua izin dimatikan. Kamu bisa mengubahnya kapan saja.',
+				'teal'
+			);
+		}
+		await goto(nextPath);
+	}
+
+	async function skipAll() {
+		if (isSaving) return;
+		savingAction = 'skip';
+		const synced = await persistConsents({ ...ALL_OFF });
+		savingAction = null;
+		toast.push(
+			synced
+				? 'Semua izin dimatikan untuk saat ini.'
+				: 'Semua izin dimatikan di perangkat ini. Kamu bisa menyesuaikannya lagi di Pusat Privasi.',
+			synced ? 'neutral' : 'amber'
+		);
+		await goto(nextPath);
 	}
 </script>
 
@@ -114,14 +159,15 @@
 					</span>
 				</div>
 
-				<!-- Toggle List Header + 4 Granular Consent Rows -->
+				<!-- Toggle List Header + 6 Granular Consent Rows -->
 				<div class="space-y-3">
 					<div class="flex flex-wrap items-center justify-between gap-3">
 						<h2 class="text-base font-semibold text-heading">Pilih sinyal yang diizinkan</h2>
 						<button
 							type="button"
+							disabled={isSaving}
 							onclick={toggleAll}
-							class="press inline-flex min-h-9 items-center justify-center rounded-full border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-semibold text-heading transition-colors duration-[var(--dur-state)] hover:bg-subtle"
+							class="press inline-flex min-h-9 items-center justify-center rounded-full border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-semibold text-heading transition-colors duration-[var(--dur-state)] hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
 						>
 							{allEnabled ? 'Nonaktifkan semua' : 'Aktifkan semua'}
 						</button>
@@ -140,9 +186,25 @@
 
 				<!-- Action Footer -->
 				<footer class="flex flex-col-reverse gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
-					<Button variant="ghost" shape="pill" onclick={skipAll}>Lewati dulu (semua sinyal mati)</Button>
-					<Button variant="deep" shape="pill" size="lg" icon={ArrowRight} onclick={saveAndContinue}>
-						Simpan &amp; Masuk ({enabledCount}/4 aktif)
+					<Button
+						variant="ghost"
+						shape="pill"
+						loading={savingAction === 'skip'}
+						disabled={isSaving && savingAction !== 'skip'}
+						onclick={skipAll}
+					>
+						Lewati dulu (semua sinyal mati)
+					</Button>
+					<Button
+						variant="deep"
+						shape="pill"
+						size="lg"
+						icon={ArrowRight}
+						loading={savingAction === 'save'}
+						disabled={isSaving && savingAction !== 'save'}
+						onclick={saveAndContinue}
+					>
+						Simpan pilihan ({enabledCount}/6 aktif)
 					</Button>
 				</footer>
 			</div>

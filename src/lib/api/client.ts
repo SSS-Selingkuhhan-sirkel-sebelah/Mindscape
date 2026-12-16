@@ -39,9 +39,19 @@ const DEFAULT_API_BASE_URL = 'https://api-mindscape.kicauorgspark.my.id/api/v1';
 function getConfiguredBaseUrl(): string {
 	const env = import.meta.env as Record<string, unknown>;
 	const raw = typeof env.VITE_API_BASE_URL === 'string' ? env.VITE_API_BASE_URL.trim() : '';
-	if (raw) return raw.endsWith('/') ? raw.slice(0, -1) : raw;
-	// Saat `vite dev`, pakai proxy lokal `/api/v1` -> `https://api-mindscape.kicauorgspark.my.id`
-	// agar cookie httpOnly `ms_at`/`ms_rt` tersimpan mulus di localhost tanpa kendala CORS/SameSite.
+	const normalized = raw ? (raw.endsWith('/') ? raw.slice(0, -1) : raw) : '';
+
+	// Saat `vite dev` di localhost, backend menyetel cookie `SameSite=Lax`.
+	// Bila `VITE_API_BASE_URL` menunjuk origin eksternal (https://...), gunakan proxy lokal `/api/v1`
+	// (yang meneruskan ke API_PROXY_TARGET) agar cookie httpOnly `ms_at`/`ms_rt` tersimpan mulus.
+	if (import.meta.env.DEV && typeof window !== 'undefined') {
+		const isExternal = normalized.startsWith('http://') || normalized.startsWith('https://');
+		if (!normalized || (isExternal && !normalized.startsWith(window.location.origin))) {
+			return '/api/v1';
+		}
+	}
+
+	if (normalized) return normalized;
 	if (import.meta.env.DEV) return '/api/v1';
 	return DEFAULT_API_BASE_URL;
 }

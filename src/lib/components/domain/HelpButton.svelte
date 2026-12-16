@@ -11,7 +11,7 @@
 </script>
 
 <a
-	href="/bantuan"
+	href="/bantuan?trigger=manual"
 	aria-label={compact ? 'Saya butuh bantuan' : undefined}
 	title={compact ? 'Saya butuh bantuan' : undefined}
 	class="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-teal/50 bg-teal-subtle text-sm font-semibold text-teal transition-colors duration-[var(--dur-state)] hover:bg-[color-mix(in_srgb,var(--teal)_12%,var(--surface))] {compact

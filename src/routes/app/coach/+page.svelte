@@ -3,6 +3,8 @@
 	import {
 		Info,
 		ArrowRight,
+		ChevronDown,
+		FileText,
 		ShieldCheck,
 		ShieldAlert,
 		RefreshCw,
@@ -18,6 +20,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import Pill from '#lib/components/ui/Pill.svelte';
+	import ConfidenceBadge from '#lib/components/domain/ConfidenceBadge.svelte';
 	import SuggestionSteps from '#lib/components/domain/SuggestionSteps.svelte';
 	import ChatThread from '#lib/components/domain/ChatThread.svelte';
 	import { isApiError } from '#lib/api/client.js';
@@ -33,7 +36,6 @@
 		fetchWeeklyReflection,
 		respondQuest,
 		sendCoachChat,
-		startDemoSession,
 		updateConsents,
 		type CoachChatData,
 		type CoachInsightData,
@@ -46,7 +48,11 @@
 		type UserProfile,
 		type WeeklyReflectionData
 	} from '#lib/api/coach.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
+	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { TODAY_SUMMARY } from '#lib/mock/demo.js';
+	import { COACH_DATA } from '#lib/mock/features.js';
 	import { reveal } from '#lib/utils/reveal.js';
 	import { formatNumber, formatSigma } from '#lib/utils/format.js';
 
@@ -55,7 +61,8 @@
 	const qaFallback = $derived(qaState === 'fallback');
 	const qaRateLimit = $derived(qaState === 'ratelimit');
 
-	let loading = $state(true);
+	let loading = $state(false);
+	let insightLoading = $state(false);
 	let refreshing = $state(false);
 	let startingDemo = $state(false);
 	let updatingConsent = $state(false);
@@ -66,16 +73,17 @@
 	let networkError = $state<string | null>(null);
 	let missingConsentSignal = $state<string | null>(null);
 
-	let user = $state<UserProfile | null>(null);
+	let user = $state<UserProfile | null>(auth.user);
 	let consents = $state<ConsentsData | null>(null);
 	let safetyStatus = $state<SafetyStatusData | null>(null);
-	let coachInsight = $state<CoachInsightData | null>(null);
+	let coachInsight = $state<CoachInsightData | null>(workspace.coachInsight);
 	let insightsToday = $state<InsightsTodayData | null>(null);
 	let forecast = $state<ForecastData | null>(null);
-	let questsData = $state<QuestsTodayData | null>(null);
-	let weeklyReflection = $state<WeeklyReflectionData | null>(null);
+	let questsData = $state<QuestsTodayData | null>(workspace.quests);
+	let weeklyReflection = $state<WeeklyReflectionData | null>(workspace.weekly);
 
 	let dataFormat = $state<'ringkas' | 'json'>('ringkas');
+	let contextDrawerOpen = $state(false);
 	let chatPrefill = $state('');
 
 	function readSummaryNumber(
@@ -95,6 +103,8 @@
 	}
 
 	const isLoading = $derived(qaLoading || loading);
+	const isGuestPreview = $derived(authRequired && !user);
+	const isDemoPreview = $derived(auth.isDemoAccount);
 	const isFallback = $derived(qaFallback || Boolean(coachInsight?.fallbackUsed));
 	const safetyActive = $derived(Boolean(safetyStatus?.active));
 	const questsPausedBySafety = $derived(
@@ -126,27 +136,80 @@
 	});
 
 	const contextTiles = $derived.by(() => {
+		const cachedDash = workspace.dashboard?.summary ?? null;
+		const cachedForecast = workspace.forecast?.summary ?? null;
+		const hasLiveAny = Boolean(
+			insightsToday || forecast || coachInsight?.inputSummary || cachedDash || cachedForecast
+		);
+		if (isGuestPreview || (isDemoPreview && !hasLiveAny)) {
+			return [
+				{
+					label: 'Stres',
+					value: formatNumber(TODAY_SUMMARY.stress.score, 0),
+					sub: formatSigma(TODAY_SUMMARY.stress.sigma),
+					tone: 'text-amber-ink'
+				},
+				{
+					label: 'Fokus',
+					value: formatNumber(TODAY_SUMMARY.focus.score, 0),
+					sub: '/ 100',
+					tone: 'text-ocean'
+				},
+				{
+					label: 'Tidur',
+					value: `${formatNumber(TODAY_SUMMARY.sleep.hours, 1)} jam`,
+					sub: `normal ${formatNumber(TODAY_SUMMARY.sleep.baseline, 1)}`,
+					tone: 'text-heading'
+				},
+				{
+					label: 'Risiko 7 hari',
+					value: `${TODAY_SUMMARY.burnoutRiskPct}%`,
+					sub: 'proyeksi 7 hari',
+					tone: 'text-amber-ink'
+				}
+			];
+		}
+
+		if (!hasLiveAny) {
+			return [
+				{ label: 'Stres', value: '—', sub: 'menunggu data', tone: 'text-ink-2' },
+				{ label: 'Fokus', value: '—', sub: 'menunggu data', tone: 'text-ink-2' },
+				{ label: 'Tidur', value: '—', sub: 'menunggu data', tone: 'text-ink-2' },
+				{ label: 'Risiko 7 hari', value: '—', sub: 'menunggu data', tone: 'text-ink-2' }
+			];
+		}
+
 		const summary = coachInsight?.inputSummary;
 
 		const stressScore =
-			insightsToday?.stressScore ?? readSummaryNumber(summary, ['stress_score', 'stress']);
+			insightsToday?.stressScore ??
+			cachedDash?.stress_score ??
+			readSummaryNumber(summary, ['stress_score', 'stress']);
 		const stressSigma =
 			insightsToday?.stressSigma ??
+			cachedDash?.deviation_sigma ??
 			readSummaryNumber(summary, ['stress_sigma', 'sigma', 'stress_z']);
 		const stressBaseline =
 			insightsToday?.stressBaseline ??
 			readSummaryNumber(summary, ['baseline_stress', 'stress_baseline']);
 
 		const focusScore =
-			insightsToday?.focusScore ?? readSummaryNumber(summary, ['focus_score', 'focus']);
+			insightsToday?.focusScore ??
+			cachedDash?.focus_score ??
+			readSummaryNumber(summary, ['focus_score', 'focus']);
 
 		const sleepHours =
-			insightsToday?.sleepHours ?? readSummaryNumber(summary, ['sleep_hours', 'sleep']);
+			insightsToday?.sleepHours ??
+			cachedDash?.sleep_hours ??
+			readSummaryNumber(summary, ['sleep_hours', 'sleep']);
 		const sleepBaseline =
 			insightsToday?.sleepBaseline ??
 			readSummaryNumber(summary, ['baseline_sleep', 'sleep_baseline']);
 
-		const rawSummaryRisk = readSummaryNumber(summary, ['forecast_risk', 'burnout_risk']);
+		const rawSummaryRisk =
+			cachedForecast?.peak_risk ??
+			cachedForecast?.average_risk ??
+			readSummaryNumber(summary, ['forecast_risk', 'burnout_risk']);
 		const summaryRiskPct =
 			rawSummaryRisk !== null
 				? rawSummaryRisk <= 1
@@ -262,7 +325,26 @@
 		return `Hanya angka di atas yang dibaca AI (tanpa memori permanen) · ${conf}${days}.`;
 	});
 
-	const reflectionPrompts = $derived(weeklyReflection?.reflections ?? []);
+	const reflectionPrompts = $derived(
+		weeklyReflection?.reflections?.length
+			? weeklyReflection.reflections
+			: ['Hal kecil apa yang bikin kamu paling lega hari ini?']
+	);
+
+	const coachConfidenceLevel = $derived<'tinggi' | 'sedang' | 'rendah'>(
+		auth.isPersonalAccount && effectiveDataDays === null
+			? 'rendah'
+			: effectiveDataDays !== null && effectiveDataDays < 7
+				? 'rendah'
+				: insightsToday?.confidence === 'sedang'
+					? 'sedang'
+					: insightsToday?.confidence === 'rendah'
+						? 'rendah'
+						: 'tinggi'
+	);
+	const coachConfidenceDays = $derived(
+		effectiveDataDays ?? (auth.isPersonalAccount ? 0 : TODAY_SUMMARY.activeDays)
+	);
 
 	function formatDelta(val: number | null, suffix = ''): string {
 		if (val === null) return '';
@@ -270,9 +352,35 @@
 		return `${sign}${formatNumber(Math.abs(val), 1)}${suffix}`;
 	}
 
+	const previewOpeningInsight =
+		'Ritmemu dua hari terakhir terasa lebih padat dari biasanya. Skor stres hari ini sedikit di atas baseline dengan tidur yang lebih singkat — mau kita ringankan beban hari ini pelan-pelan?';
+
+	const previewQuests = COACH_DATA.suggestions.map((s) => ({
+		logId: `preview-${s.id}`,
+		questId: s.id,
+		title: s.title,
+		duration: s.duration,
+		reason: s.reason,
+		status: 'offered' as const
+	}));
+
+	const effectiveOpeningInsight = $derived(
+		isGuestPreview || isDemoPreview
+			? previewOpeningInsight
+			: (coachInsight?.insight ??
+					(insightLoading
+						? 'Coach sedang membaca ringkasan sesi terakhirmu…'
+						: 'Belum ada insight personal. Isi check-in hari ini agar Coach bisa membaca ritmemu.'))
+	);
+
+	const effectiveQuests = $derived(
+		!isGuestPreview && questsData?.quests && questsData.quests.length > 0
+			? questsData.quests
+			: previewQuests
+	);
+
 	async function loadWorkspace(signal?: AbortSignal, silent = false) {
-		if (!silent) loading = true;
-		else refreshing = true;
+		if (silent) refreshing = true;
 
 		networkError = null;
 		authRequired = false;
@@ -281,6 +389,7 @@
 		try {
 			const profile = await fetchMe(signal);
 			user = profile;
+			auth.setUser(profile);
 		} catch (err) {
 			if (isApiError(err)) {
 				if (err.code === 'ABORTED') return;
@@ -299,11 +408,11 @@
 			return;
 		}
 
-		const [safetyRes, consentsRes, coachRes, insightsRes, forecastRes, questsRes, weeklyRes] =
+		// Muat endpoint cepat lebih dulu agar halaman langsung tampil tanpa tertahan LLM (/coach/insight).
+		const [safetyRes, consentsRes, insightsRes, forecastRes, questsRes, weeklyRes] =
 			await Promise.allSettled([
 				fetchSafetyStatus(signal),
 				fetchConsents(signal),
-				fetchCoachInsight(signal),
 				fetchInsightsToday(signal),
 				fetchForecast(signal),
 				fetchQuestsToday(signal),
@@ -318,23 +427,6 @@
 		if (consentsRes.status === 'fulfilled') {
 			consents = consentsRes.value;
 		}
-		if (coachRes.status === 'fulfilled') {
-			coachInsight = coachRes.value;
-			if (
-				coachRes.value.safety &&
-				(coachRes.value.safety.active || coachRes.value.safety.eventId)
-			) {
-				safetyStatus = coachRes.value.safety;
-			}
-		} else if (isApiError(coachRes.reason)) {
-			if (coachRes.reason.status === 403 && coachRes.reason.code === 'CONSENT_REQUIRED') {
-				missingConsentSignal = coachRes.reason.details?.signal ?? 'coach_llm';
-				coachInsight = null;
-			} else if (coachRes.reason.status === 0) {
-				networkError = coachRes.reason.message;
-			}
-		}
-
 		if (insightsRes.status === 'fulfilled') {
 			insightsToday = insightsRes.value;
 		}
@@ -343,19 +435,44 @@
 		}
 		if (questsRes.status === 'fulfilled') {
 			questsData = questsRes.value;
+			workspace.quests = questsRes.value;
 		}
 		if (weeklyRes.status === 'fulfilled') {
 			weeklyReflection = weeklyRes.value;
+			workspace.weekly = weeklyRes.value;
 		}
 
 		loading = false;
 		refreshing = false;
+
+		// Muat insight LLM di latar belakang agar percakapan & kartu kanan langsung interaktif.
+		insightLoading = !coachInsight;
+		try {
+			const insightRes = await fetchCoachInsight(signal);
+			if (signal?.aborted) return;
+			coachInsight = insightRes;
+			workspace.coachInsight = insightRes;
+			if (insightRes.safety && (insightRes.safety.active || insightRes.safety.eventId)) {
+				safetyStatus = insightRes.safety;
+			}
+		} catch (err) {
+			if (isApiError(err)) {
+				if (err.code === 'ABORTED') return;
+				if (err.status === 403 && err.code === 'CONSENT_REQUIRED') {
+					missingConsentSignal = err.details?.signal ?? 'coach_llm';
+					coachInsight = null;
+				}
+			}
+		} finally {
+			insightLoading = false;
+		}
 	}
 
 	async function handleStartDemo() {
 		startingDemo = true;
 		try {
-			await startDemoSession();
+			const demo = await auth.startDemo();
+			user = demo.user;
 			toast.push('Sesi demo 30 hari aktif. Memuat data Coach…', 'teal');
 			await loadWorkspace();
 		} catch (err) {
@@ -389,6 +506,22 @@
 		message: string,
 		threadId: string | null
 	): Promise<CoachChatData> {
+		if (isGuestPreview) {
+			return {
+				threadId: threadId ?? 'preview-thread',
+				reply:
+					'Mode pratinjau: aktifkan Sesi Demo (30 Hari) atau masuk dengan akunmu agar Coach AI bisa merespons langsung dari server Mindscape.',
+				saran: ['Aktifkan Sesi Demo di bagian atas untuk mencoba Coach AI live'],
+				scope: 'on_topic',
+				fallbackUsed: true,
+				safety: null,
+				inputSummary: {},
+				disclaimer: null,
+				model: null,
+				latencyMs: null,
+				raw: {}
+			};
+		}
 		return sendCoachChat(message, threadId);
 	}
 
@@ -419,6 +552,13 @@
 	}
 
 	async function handleRespondQuest(logId: string, action: QuestAction) {
+		if (isGuestPreview || logId.startsWith('preview-')) {
+			toast.push(
+				'Langkah ditandai di pratinjau. Isi check-in atau aktifkan Demo untuk menyimpan ke server.',
+				'neutral'
+			);
+			return;
+		}
 		busyQuestLogId = logId;
 		try {
 			const result = await respondQuest(logId, action);
@@ -479,32 +619,25 @@
 </svelte:head>
 
 <div class="space-y-5">
-	<!-- 1. Header ringkas -->
-	<header class="flex flex-wrap items-center justify-between gap-3">
-		<div class="flex flex-wrap items-center gap-2.5">
+	<!-- 1. Editorial Header (selaras demo Stitch) -->
+	<header class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+		<div class="space-y-1">
 			<h1
-				class="font-display text-display-mobile font-semibold tracking-[-0.02em] text-heading sm:text-[32px] sm:leading-[38px]"
+				class="font-display text-display-mobile font-semibold tracking-[-0.02em] text-heading sm:text-[36px] sm:leading-[42px]"
 			>
 				Coach AI &amp; <AccentText>Refleksi</AccentText>
 			</h1>
-			{#if user?.isDemo}
-				<Pill tone="neutral">Mode Demo</Pill>
-			{/if}
+			<p class="max-w-2xl text-sm text-ink-2">
+				Berdiskusi ringan berdasarkan ringkasan angkanya saja — bukan diagnosis medis.
+			</p>
 		</div>
 
-		{#if !authRequired}
-			<div class="flex items-center gap-2 print:hidden">
-				<Button
-					variant="outline"
-					shape="pill"
-					icon={RefreshCw}
-					loading={refreshing}
-					onclick={() => void loadWorkspace(undefined, true)}
-				>
-					Muat ulang
-				</Button>
-			</div>
-		{/if}
+		<div class="flex flex-wrap items-center gap-2 print:hidden">
+			<ConfidenceBadge level={coachConfidenceLevel} days={coachConfidenceDays} />
+			<Button variant="outline" shape="pill" icon={FileText} onclick={() => window.print()}>
+				Cetak PDF
+			</Button>
+		</div>
 	</header>
 
 	{#if isLoading}
@@ -517,29 +650,6 @@
 				<Card class="rounded-2xl"><Skeleton lines={5} label="Memuat langkah hari ini" /></Card>
 			</div>
 		</div>
-	{:else if authRequired}
-		<Card padding="lg" class="mx-auto max-w-xl space-y-4 rounded-2xl text-center">
-			<div
-				class="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-subtle text-ocean"
-			>
-				<Sparkles class="size-6" aria-hidden="true" />
-			</div>
-			<div class="space-y-1.5">
-				<h2 class="font-display text-headline-md font-medium text-heading">
-					Sesi Mindscape belum aktif
-				</h2>
-				<p class="text-sm leading-relaxed text-ink-2">
-					Untuk memuat insight Coach AI, konteks harian, Recharge Quest, dan refleksi mingguan dari
-					server, mulai sesi demo 30 hari atau masuk dengan akunmu.
-				</p>
-			</div>
-			<div class="flex flex-wrap items-center justify-center gap-3 pt-1">
-				<Button variant="deep" shape="pill" loading={startingDemo} onclick={handleStartDemo}>
-					Mulai Sesi Demo (30 Hari)
-				</Button>
-				<Button href="/masuk" variant="outline" shape="pill">Masuk / Daftar</Button>
-			</div>
-		</Card>
 	{:else if networkError && !user}
 		<Card padding="lg" class="space-y-4 rounded-2xl">
 			<div class="flex items-start gap-3">
@@ -561,6 +671,30 @@
 			</div>
 		</Card>
 	{:else}
+		{#if isGuestPreview}
+			<div
+				class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 shadow-soft print:hidden"
+			>
+				<div class="flex items-center gap-2.5 text-xs text-ink-2 sm:text-[13px]">
+					<Sparkles class="size-4 shrink-0 text-teal" aria-hidden="true" />
+					<span>
+						Pratinjau Coach AI — aktifkan sesi demo 30 hari untuk berbincang langsung dengan server.
+					</span>
+				</div>
+				<div class="flex items-center gap-2">
+					<Button
+						variant="deep"
+						shape="pill"
+						size="md"
+						loading={startingDemo}
+						onclick={handleStartDemo}
+					>
+						Mulai Demo Live
+					</Button>
+					<Button href="/masuk" variant="outline" shape="pill" size="md">Masuk</Button>
+				</div>
+			</div>
+		{/if}
 		<!-- Safety Net Banner (GET /safety/status atau hasil crisis detection dari POST /coach/chat) -->
 		{#if safetyActive && safetyStatus}
 			<section
@@ -656,75 +790,76 @@
 			</p>
 		{/if}
 
-		<!-- 2. Workspace Utama: Chat + Refleksi (Kiri) & Konteks + Quest + Ringkasan Mingguan (Kanan) -->
-		<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-			<div class="flex flex-col gap-4 lg:col-span-7" use:reveal={{ delay: 0.04 }}>
-				<ChatThread
-					openingInsight={coachInsight?.insight ?? null}
-					openingSuggestions={coachInsight?.saran ?? []}
-					{explainerItems}
-					disclaimer={coachInsight?.disclaimer ?? null}
-					baselineReady={effectiveBaselineReady}
-					dataDays={effectiveDataDays}
-					rateLimited={qaRateLimit}
-					disabled={coachConsentBlocked}
-					disabledNotice="Aktifkan izin coach_llm dan typing_dynamics di atas untuk mulai berbincang dengan Coach AI."
-					prefillText={chatPrefill}
-					onPrefillConsumed={() => (chatPrefill = '')}
-					onSendMessage={handleSendMessage}
-					onSafetyTriggered={handleSafetyTriggered}
-					onInputSummaryUpdated={(nextSummary: Record<string, unknown>) => {
-						if (coachInsight) {
-							coachInsight = { ...coachInsight, inputSummary: nextSummary };
-						}
-					}}
-					onConsentRequired={(sig?: string) => {
-						missingConsentSignal = sig ?? 'coach_llm';
-					}}
-				/>
+		<!-- 2. Strip Konteks Ringkas Horizontal (selaras demo Stitch) -->
+		<section
+			aria-label="Ringkasan konteks hari ini yang dibaca Coach"
+			class="rounded-2xl border border-border bg-surface px-4 py-3 shadow-soft"
+		>
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<div class="flex flex-wrap items-center gap-2 text-xs">
+					<span class="inline-flex items-center gap-1.5 font-medium text-ink-2">
+						<ShieldCheck class="size-4 text-teal" aria-hidden="true" />
+						Konteks hari ini:
+					</span>
+					{#each contextTiles as tile, i (tile.label)}
+						<span
+							class="font-metric inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium {i ===
+								0 || i === 3
+								? 'border-amber/40 bg-amber-tint/70 text-amber-ink'
+								: i === 1
+									? 'border-ocean/35 bg-subtle text-ocean'
+									: 'border-border bg-canvas text-heading'}"
+						>
+							<span>{tile.label === 'Risiko 7 hari' ? 'Risiko 7h' : tile.label}</span>
+							<span class="font-semibold">{tile.value}</span>
+							{#if i === 0 && tile.sub && tile.sub !== '/ 100'}
+								<span class="opacity-80">({tile.sub})</span>
+							{/if}
+						</span>
+					{/each}
+				</div>
 
-				<!-- 2 Pertanyaan Refleksi Mingguan dari GET /api/v1/reflection/weekly -->
-				{#if reflectionPrompts.length > 0}
-					<div class="space-y-2">
-						<p class="px-1 text-[11px] font-medium text-ink-3">Refleksi minggu ini</p>
-						<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-							{#each reflectionPrompts as question, idx (`ref-${idx}`)}
-								<button
-									type="button"
-									disabled={coachConsentBlocked}
-									onclick={() => (chatPrefill = `Refleksiku untuk "${question}": `)}
-									class="press group flex items-center justify-between gap-2.5 rounded-2xl border border-border/80 bg-surface px-4 py-2.5 text-left transition-colors hover:border-ocean/40 hover:bg-subtle/40 disabled:opacity-60"
-								>
-									<span class="line-clamp-2 text-xs leading-relaxed text-ink-2">“{question}”</span>
-									<ArrowRight
-										class="size-3.5 shrink-0 text-ocean transition-transform group-hover:translate-x-0.5 print:hidden"
-										aria-hidden="true"
-									/>
-								</button>
-							{/each}
-						</div>
-					</div>
-				{/if}
+				<div class="flex items-center gap-2 print:hidden">
+					{#if !isGuestPreview}
+						<button
+							type="button"
+							onclick={() => void loadWorkspace(undefined, true)}
+							disabled={refreshing}
+							aria-label="Muat ulang data Coach"
+							title="Muat ulang"
+							class="press inline-flex size-8 items-center justify-center rounded-full border border-border bg-canvas text-ink-2 transition-colors hover:border-border-strong hover:text-heading disabled:opacity-50"
+						>
+							<RefreshCw
+								class="size-3.5 {refreshing ? 'animate-spin text-ocean' : ''}"
+								aria-hidden="true"
+							/>
+						</button>
+					{/if}
+					<button
+						type="button"
+						aria-expanded={contextDrawerOpen}
+						onclick={() => (contextDrawerOpen = !contextDrawerOpen)}
+						class="press inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-ink-2 transition-colors hover:border-border-strong hover:text-heading"
+					>
+						<span>Data yang dibaca Coach</span>
+						<ChevronDown
+							class="size-3.5 transition-transform duration-200 {contextDrawerOpen
+								? 'rotate-180'
+								: ''}"
+							aria-hidden="true"
+						/>
+					</button>
+				</div>
 			</div>
 
-			<aside class="flex flex-col gap-5 lg:col-span-5" use:reveal={{ delay: 0.08 }}>
-				<!-- Panel Konteks Coach (GET /insights/today + /forecast + /coach/insight input_summary) -->
-				<Card padding="md" class="space-y-3.5 rounded-2xl">
-					<div class="flex items-center justify-between gap-2">
-						<div class="flex flex-wrap items-center gap-2">
-							<ShieldCheck class="size-4 text-teal" aria-hidden="true" />
-							<h2 class="text-sm font-semibold text-heading">Konteks hari ini</h2>
-							{#if isLearningBaseline}
-								<Pill tone="amber" metric>
-									Belajar{effectiveDataDays !== null ? ` ${effectiveDataDays}/7h` : ''}
-								</Pill>
-							{/if}
-						</div>
-
+			{#if contextDrawerOpen}
+				<div class="mt-3 space-y-3 border-t border-border pt-3">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<p class="text-xs text-ink-3">{contextFooterNote}</p>
 						<div
 							role="tablist"
 							aria-label="Format data yang dibaca Coach"
-							class="inline-flex items-center gap-0.5 rounded-full border border-border bg-canvas p-0.5 print:hidden"
+							class="inline-flex items-center gap-0.5 rounded-full border border-border bg-canvas p-0.5"
 						>
 							<button
 								type="button"
@@ -754,14 +889,12 @@
 					</div>
 
 					{#if dataFormat === 'ringkas'}
-						<div class="grid grid-cols-2 gap-2">
+						<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
 							{#each contextTiles as tile (tile.label)}
-								<div class="rounded-xl border border-border bg-canvas px-3 py-2.5">
+								<div class="rounded-xl border border-border bg-canvas px-3 py-2">
 									<p class="text-[11px] text-ink-3">{tile.label}</p>
 									<p class="mt-0.5 flex items-baseline gap-1.5">
-										<span class="font-metric text-[15px] font-semibold {tile.tone}">
-											{tile.value}
-										</span>
+										<span class="font-metric text-sm font-semibold {tile.tone}">{tile.value}</span>
 										<span class="font-metric text-[11px] text-ink-3">{tile.sub}</span>
 									</p>
 								</div>
@@ -769,24 +902,74 @@
 						</div>
 					{:else}
 						<pre
-							class="font-metric max-h-64 overflow-auto rounded-xl border border-border bg-canvas p-3 text-[11px] leading-relaxed text-ink">{jsonPreview}</pre>
+							class="font-metric max-h-56 overflow-auto rounded-xl border border-border bg-canvas p-3 text-[11px] leading-relaxed text-ink">{jsonPreview}</pre>
 					{/if}
+				</div>
+			{/if}
+		</section>
 
-					<p class="text-[11px] text-ink-3">{contextFooterNote}</p>
-				</Card>
+		<!-- 3. Workspace Utama 2 Kolom: Chat (Kiri) & 3 Langkah + Pertanyaan Refleksi (Kanan) -->
+		<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+			<div class="flex flex-col gap-4 lg:col-span-7" use:reveal={{ delay: 0.04 }}>
+				<ChatThread
+					openingInsight={effectiveOpeningInsight}
+					openingSuggestions={coachInsight?.saran ?? []}
+					{explainerItems}
+					disclaimer={coachInsight?.disclaimer ?? null}
+					baselineReady={effectiveBaselineReady}
+					dataDays={effectiveDataDays}
+					rateLimited={qaRateLimit}
+					disabled={coachConsentBlocked}
+					disabledNotice="Aktifkan izin coach_llm dan typing_dynamics di atas untuk mulai berbincang dengan Coach AI."
+					prefillText={chatPrefill}
+					onPrefillConsumed={() => (chatPrefill = '')}
+					onSendMessage={handleSendMessage}
+					onSafetyTriggered={handleSafetyTriggered}
+					onInputSummaryUpdated={(nextSummary: Record<string, unknown>) => {
+						if (coachInsight) {
+							coachInsight = { ...coachInsight, inputSummary: nextSummary };
+						}
+					}}
+					onConsentRequired={(sig?: string) => {
+						missingConsentSignal = sig ?? 'coach_llm';
+					}}
+				/>
+			</div>
 
-				<!-- Recharge Quest Hari Ini (GET /quests/today + POST /quests/:log_id/respond) -->
+			<aside class="flex flex-col gap-5 lg:col-span-5" use:reveal={{ delay: 0.08 }}>
+				<!-- 3 Langkah Ringan Hari Ini (GET /quests/today + POST /quests/:log_id/respond) -->
 				<SuggestionSteps
-					quests={questsData?.quests ?? []}
+					quests={effectiveQuests}
 					coachAdvice={coachInsight?.saran ?? []}
 					pausedBySafety={questsPausedBySafety}
 					busyLogId={busyQuestLogId}
 					onRespond={handleRespondQuest}
 				/>
 
-				<!-- Laporan Mingguan Ringkas (GET /reflection/weekly) untuk refleksi & Cetak PDF -->
+				<!-- Pertanyaan Refleksi Cepat (dari GET /reflection/weekly) -->
+				{#if reflectionPrompts.length > 0}
+					<Card padding="md" class="flex items-center justify-between gap-4 rounded-2xl">
+						<div class="min-w-0 space-y-1">
+							<p class="text-xs font-semibold text-teal">Pertanyaan refleksi cepat</p>
+							<p class="text-sm leading-relaxed text-heading">“{reflectionPrompts[0]}”</p>
+						</div>
+						<Button
+							variant="outline"
+							shape="pill"
+							size="md"
+							icon={ArrowRight}
+							disabled={coachConsentBlocked}
+							onclick={() => (chatPrefill = `Refleksiku untuk "${reflectionPrompts[0]}": `)}
+							class="shrink-0 print:hidden"
+						>
+							Jawab
+						</Button>
+					</Card>
+				{/if}
+
+				<!-- Laporan Mingguan Ringkas (GET /reflection/weekly) — khusus untuk Cetak PDF -->
 				{#if weeklyReflection}
-					<Card padding="md" class="space-y-3 rounded-2xl">
+					<Card padding="md" class="hidden space-y-3 rounded-2xl print:block">
 						<div class="flex items-center justify-between gap-2">
 							<div class="flex items-center gap-2">
 								<CalendarRange class="size-4 text-ocean" aria-hidden="true" />

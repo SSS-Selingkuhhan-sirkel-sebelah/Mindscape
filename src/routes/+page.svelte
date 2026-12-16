@@ -12,6 +12,7 @@
 		Sun,
 		X
 	} from '@lucide/svelte';
+	import { goto } from '$app/navigation';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
 	import WaveArt from '#lib/components/domain/WaveArt.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
@@ -21,9 +22,11 @@
 	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
 	import Eyebrow from '#lib/components/ui/Eyebrow.svelte';
 	import { NON_DIAGNOSIS_DISCLAIMER, SAFETY_HOTLINE } from '#lib/config/safety.js';
-	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
-	import { consent } from '#lib/stores/consent.svelte.js';
+	import { TEAM } from '#lib/config/site.js';
+	import { isApiError } from '#lib/api/client.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
+	import { toast } from '#lib/stores/toast.svelte.js';
 	import { formatNumber } from '#lib/utils/format.js';
 	import { reveal, revealGroup } from '#lib/utils/reveal.js';
 
@@ -68,15 +71,30 @@
 
 	let mobileMenuOpen = $state(false);
 	let coachWhyOpen = $state(false);
+	let startingDemo = $state(false);
 
 	function nextTheme() {
 		const idx = themeCycle.indexOf(theme.choice);
 		theme.set(themeCycle[(idx + 1) % themeCycle.length]);
 	}
 
-	function enterDemo() {
-		baselineStatus.restoreDemo();
-		consent.enableDemo();
+	async function enterDemo() {
+		if (startingDemo) return;
+		startingDemo = true;
+		try {
+			await auth.startDemo();
+			await goto('/app');
+		} catch (err) {
+			const msg =
+				isApiError(err) && err.code === 'RATE_LIMITED'
+					? 'Permintaan Mode Demo sedang dibatasi sebentar. Tunggu satu menit lalu coba lagi.'
+					: isApiError(err)
+						? err.message
+						: 'Gagal memulai sesi demo. Periksa koneksi lalu coba lagi.';
+			toast.push(msg, 'amber');
+		} finally {
+			startingDemo = false;
+		}
 	}
 </script>
 
@@ -122,7 +140,7 @@
 	</div>
 
 	<!-- 1. Header: container & padding identik dengan hero agar tepi kiri dan kanan sejajar -->
-	<div class="sticky top-0 z-30 w-full border-b border-border bg-surface/95 backdrop-blur-sm md:static md:border-b-0 md:bg-transparent md:pt-6 md:backdrop-blur-none">
+	<div class="sticky top-0 z-30 w-full border-b border-border glass md:static md:border-b-0 md:bg-transparent md:pt-6 md:shadow-none md:backdrop-blur-none">
 		<div class="mx-auto w-full max-w-[1200px] px-4 md:px-10">
 			<header class="flex h-14 items-center justify-between gap-2 md:h-16 md:gap-4 md:rounded-full md:border md:border-border md:bg-surface md:px-6 md:shadow-soft">
 				<BrandMark
@@ -136,12 +154,6 @@
 						class="text-[14px] font-medium whitespace-nowrap text-ink-2 transition-colors duration-[var(--dur-state)] hover:text-heading"
 					>
 						Cara Kerja
-					</a>
-					<a
-						href="#privasi"
-						class="text-[14px] font-medium whitespace-nowrap text-ink-2 transition-colors duration-[var(--dur-state)] hover:text-heading"
-					>
-						Privasi
 					</a>
 					<a
 						href="#sdg-3"
@@ -183,9 +195,16 @@
 						Masuk
 					</a>
 
-					<Button href="/app" variant="deep" shape="pill" size="md" onclick={enterDemo} class="px-4 md:px-6">
-						<span class="sm:hidden">Demo</span>
-						<span class="hidden sm:inline">Coba Demo</span>
+					<Button
+						variant="deep"
+						shape="pill"
+						size="md"
+						loading={startingDemo}
+						onclick={enterDemo}
+						class="px-4 md:px-6"
+					>
+						<span class="sm:hidden">{startingDemo ? 'Memuat…' : 'Demo'}</span>
+						<span class="hidden sm:inline">{startingDemo ? 'Menyiapkan…' : 'Coba Demo'}</span>
 					</Button>
 
 					<!-- Tombol menu ringkas untuk mobile (< md) -->
@@ -219,13 +238,6 @@
 						class="inline-flex min-h-11 items-center rounded-lg px-3 text-[15px] font-medium text-ink-2 hover:bg-canvas hover:text-heading"
 					>
 						Cara Kerja
-					</a>
-					<a
-						href="#privasi"
-						onclick={() => (mobileMenuOpen = false)}
-						class="inline-flex min-h-11 items-center rounded-lg px-3 text-[15px] font-medium text-ink-2 hover:bg-canvas hover:text-heading"
-					>
-						Privasi
 					</a>
 					<a
 						href="#sdg-3"
@@ -279,21 +291,23 @@
 				<div class="flex flex-col gap-2.5 pt-1 md:gap-4">
 					<div class="flex flex-col items-stretch gap-2.5 sm:flex-row sm:flex-wrap sm:items-center md:gap-4">
 						<Button
-							href="/app"
 							variant="deep"
 							shape="pill"
 							size="xl"
+							loading={startingDemo}
 							onclick={enterDemo}
 							class="group w-full py-3.5 sm:w-auto"
 						>
-							<span>Coba Demo · Data 30 Hari</span>
-							<ArrowRight
-								class="size-4 transition-transform duration-[var(--dur-state)] group-hover:translate-x-0.5"
-								aria-hidden="true"
-							/>
+							<span>{startingDemo ? 'Menyiapkan Demo…' : 'Coba Demo · Data 30 Hari'}</span>
+							{#if !startingDemo}
+								<ArrowRight
+									class="size-4 transition-transform duration-[var(--dur-state)] group-hover:translate-x-0.5"
+									aria-hidden="true"
+								/>
+							{/if}
 						</Button>
 
-						<Button href="/masuk" variant="outline" shape="pill" size="xl" class="w-full py-3.5 sm:w-auto">
+						<Button href="/masuk?tab=daftar" variant="outline" shape="pill" size="xl" class="w-full py-3.5 sm:w-auto">
 							Daftar Akun
 						</Button>
 					</div>
@@ -543,25 +557,43 @@
 	<footer class="w-full border-t border-border bg-surface text-ink">
 		<div class="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 py-5 md:px-10 md:py-6">
 			<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-				<BrandMark href="/" class="w-fit [&>span]:text-[17px] [&>span]:font-semibold [&>span]:text-heading" />
-				<nav aria-label="Tautan footer" class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] font-medium text-ink-2">
-					<a href="#cara-kerja" class="transition-colors duration-[var(--dur-state)] hover:text-heading">Cara Kerja</a>
+				<BrandMark href="/" class="min-h-11 w-fit [&>span]:text-[17px] [&>span]:font-semibold [&>span]:text-heading" />
+				<nav
+					aria-label="Tautan footer"
+					class="flex flex-wrap items-center gap-x-5 gap-y-0.5 text-[13px] font-medium text-ink-2"
+				>
 					<a
-						href="/app/privasi"
-						onclick={enterDemo}
-						class="transition-colors duration-[var(--dur-state)] hover:text-heading"
+						href="#cara-kerja"
+						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
+					>
+						Cara Kerja
+					</a>
+					<a
+						href="/tentang"
+						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
+					>
+						Tentang
+					</a>
+					<a
+						href="/masuk?next=%2Fapp%2Fprivasi"
+						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
 					>
 						Pusat Privasi
 					</a>
-					<a href="/bantuan" class="text-teal transition-colors hover:underline underline-offset-4">
-						{SAFETY_HOTLINE.shortName} <span class="font-metric">{SAFETY_HOTLINE.numberDisplay}</span>
+					<a
+						href="/bantuan"
+						class="inline-flex min-h-11 items-center text-teal transition-colors hover:underline underline-offset-4"
+					>
+						{SAFETY_HOTLINE.shortName} <span class="font-metric ml-1">{SAFETY_HOTLINE.numberDisplay}</span>
 					</a>
 				</nav>
 			</div>
 
-			<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-border pt-3 text-[12px] leading-4 text-ink-3">
+			<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-border pt-3 text-[13px] leading-5 text-ink-2">
 				<p>{NON_DIAGNOSIS_DISCLAIMER}</p>
-				<p>© <span class="font-metric">2027</span> Mindscape · UU PDP · SDG 3</p>
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-0.5">
+					<p>© <span class="font-metric">{new Date().getFullYear()}</span> Mindscape · {TEAM.displayName} · UU PDP · SDG 3</p>
+				</div>
 			</div>
 		</div>
 	</footer>

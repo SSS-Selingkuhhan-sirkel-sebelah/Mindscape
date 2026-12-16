@@ -1,4 +1,15 @@
+import { isApiError } from '#lib/api/client.js';
+import {
+	fetchActivityRhythm,
+	fetchActivityToday,
+	heartbeatActivitySession,
+	startActivitySession,
+	stopActivitySession,
+	type ActivityRhythmResponse,
+	type ActivityTodaySummary
+} from '#lib/api/mindscape.js';
 import type { HourBlock } from '#lib/mock/features.js';
+import { sessionStorageKey } from '#lib/utils/session.js';
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -60,7 +71,9 @@ export function classifyFocusZone(score: number, hasActivity: boolean): HourBloc
 	return 'lesu';
 }
 
-function cloneHourlyMap(source?: Record<number, HourlyFocusStats>): Record<number, HourlyFocusStats> {
+function cloneHourlyMap(
+	source?: Record<number, HourlyFocusStats>
+): Record<number, HourlyFocusStats> {
 	const out: Record<number, HourlyFocusStats> = {};
 	if (!source) return out;
 	for (const [k, v] of Object.entries(source)) {
@@ -109,16 +122,29 @@ export function formatProductiveHuman(totalSeconds: number): string {
 }
 
 export function formatDateShortId(isoDate: string): string {
-	const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+	const months = [
+		'Jan',
+		'Feb',
+		'Mar',
+		'Apr',
+		'Mei',
+		'Jun',
+		'Jul',
+		'Agu',
+		'Sep',
+		'Okt',
+		'Nov',
+		'Des'
+	];
 	const [, m, d] = isoDate.split('-').map(Number);
 	if (!m || !d) return isoDate;
 	return `${d} ${months[m - 1] ?? ''}`;
 }
 
-function readStorage(): StoredProductiveState {
+function readStorage(key: string): StoredProductiveState {
 	if (!isBrowser) return { days: {} };
 	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
+		const raw = localStorage.getItem(key);
 		if (!raw) return { days: {} };
 		const parsed = JSON.parse(raw) as Partial<StoredProductiveState>;
 		if (parsed && typeof parsed.days === 'object' && parsed.days !== null) {
@@ -130,10 +156,10 @@ function readStorage(): StoredProductiveState {
 	return { days: {} };
 }
 
-function writeStorage(state: StoredProductiveState) {
+function writeStorage(state: StoredProductiveState, key: string) {
 	if (!isBrowser) return;
 	try {
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+		localStorage.setItem(key, JSON.stringify(state));
 	} catch {
 		// Abaikan kuota storage penuh
 	}
@@ -150,11 +176,22 @@ class ProductiveTimeStore {
 	todayHourly = $state<Record<number, HourlyFocusStats>>({});
 	noticeDismissed = $state<boolean>(false);
 
+	// Sinkronisasi ke API Activity Tracking (`/api/v1/activity/*`, Folder 15 Postman)
+	remoteSessionId = $state<string | null>(null);
+	remoteToday = $state<ActivityTodaySummary | null>(null);
+	remoteRhythm = $state<ActivityRhythmResponse | null>(null);
+	remoteSynced = $state<boolean>(false);
+
 	private tickTimer: ReturnType<typeof setInterval> | null = null;
+	private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+	private pendingTabDelta = 0;
 	private lastCheckpointMs = 0;
 	private lastInteractionMs = Date.now();
 	private listenersBound = false;
 	private cleanupListeners: (() => void) | null = null;
+	private identityKey = $state<string | null>(null);
+	private scopeKey = STORAGE_KEY;
+	private identityGeneration = 0;
 
 	/** Format HH:MM:SS berjalan real-time */
 	todayTimerDisplay = $derived(formatProductiveTimer(this.todaySeconds));
@@ -218,7 +255,9 @@ class ProductiveTimeStore {
 
 	/** Rata-rata skor fokus pada jam-jam aktif hari ini */
 	todayAverageScore = $derived.by(() => {
-		const active = this.todayHourlyBlocks.filter((b) => (b.activeSeconds ?? 0) > 0 || (b.completedSessions ?? 0) > 0);
+		const active = this.todayHourlyBlocks.filter(
+			(b) => (b.activeSeconds ?? 0) > 0 || (b.completedSessions ?? 0) > 0
+		);
 		if (active.length === 0) return 0;
 		const sum = active.reduce((acc, b) => acc + b.score, 0);
 		return Math.round(sum / active.length);
@@ -226,7 +265,9 @@ class ProductiveTimeStore {
 
 	/** Jumlah jam berbeda yang memiliki aktivitas fokus hari ini */
 	todayActiveHourCount = $derived.by(() => {
-		return this.todayHourlyBlocks.filter((b) => (b.activeSeconds ?? 0) > 0 || (b.completedSessions ?? 0) > 0).length;
+		return this.todayHourlyBlocks.filter(
+			(b) => (b.activeSeconds ?? 0) > 0 || (b.completedSessions ?? 0) > 0
+		).length;
 	});
 
 	/** Daftar riwayat harian terurut dari terbaru (termasuk hari ini) */
@@ -250,6 +291,49 @@ class ProductiveTimeStore {
 	 * - Hari yang sama: melanjutkan durasi & statistik per jam yang tersimpan sebelumnya.
 	 * - Hari berbeda: otomatis membuat entri hari baru dan menyimpan hari lama terpisah.
 	 */
+	syncIdentity(userId: string | null, isDemo: boolean) {
+		const key = sessionStorageKey(STORAGE_KEY, userId, isDemo);
+		if (this.identityKey === key) return;
+		this.identityKey = key;
+		this.scopeKey = key;
+		this.identityGeneration += 1;
+
+		const oldSessionId = this.remoteSessionId;
+		if (oldSessionId) void stopActivitySession(oldSessionId, 0).catch(() => undefined);
+
+		this.daysMap = {};
+		this.todaySeconds = 0;
+		this.todaySessions = 1;
+		this.todayHourly = {};
+		this.resumedSameDay = false;
+		this.remoteSessionId = null;
+		this.remoteToday = null;
+		this.remoteRhythm = null;
+		this.remoteSynced = false;
+		this.pendingTabDelta = 0;
+
+		const now = new Date();
+		const todayKey = getLocalDateKey(now);
+		const nowHHMM = getHHMM(now);
+		const stored = readStorage(key);
+		this.daysMap = { ...stored.days };
+		this.activeDate = todayKey;
+		const existing = stored.days[todayKey];
+		if (existing) {
+			this.todaySeconds = Math.max(0, Math.floor(existing.totalSeconds || 0));
+			this.todaySessions = existing.sessions || 1;
+			this.firstOpenedAt = existing.firstOpenedAt || nowHHMM;
+			this.todayHourly = cloneHourlyMap(existing.hourly);
+			this.resumedSameDay = true;
+		} else {
+			this.firstOpenedAt = nowHHMM;
+		}
+		this.lastCheckpointMs = Date.now();
+		this.lastInteractionMs = Date.now();
+
+		if (this.tracking) void this.connectRemoteSession();
+	}
+
 	startTracking() {
 		if (!isBrowser || this.tracking) return;
 
@@ -262,7 +346,7 @@ class ProductiveTimeStore {
 		const now = new Date();
 		const todayKey = getLocalDateKey(now);
 		const nowHHMM = getHHMM(now);
-		const stored = readStorage();
+		const stored = readStorage(this.scopeKey);
 		this.daysMap = { ...stored.days };
 		this.activeDate = todayKey;
 
@@ -292,8 +376,17 @@ class ProductiveTimeStore {
 			this.syncElapsed(false);
 		}, 1000);
 
+		// Sinkronisasi ke server bila sesi login/demo aktif (best-effort, tidak pernah blokir lokal)
+		void this.connectRemoteSession();
+		this.heartbeatTimer = setInterval(() => {
+			void this.sendRemoteHeartbeat();
+		}, 60_000);
+
 		if (!this.listenersBound) {
-			const handleFlush = () => this.syncElapsed(true);
+			const handleFlush = () => {
+				this.syncElapsed(true);
+				void this.stopRemoteSession();
+			};
 			const handleInteraction = () => {
 				this.lastInteractionMs = Date.now();
 			};
@@ -330,13 +423,98 @@ class ProductiveTimeStore {
 	stopTracking() {
 		if (!this.tracking) return;
 		this.syncElapsed(true);
+		void this.stopRemoteSession();
 		if (this.tickTimer) {
 			clearInterval(this.tickTimer);
 			this.tickTimer = null;
 		}
+		if (this.heartbeatTimer) {
+			clearInterval(this.heartbeatTimer);
+			this.heartbeatTimer = null;
+		}
 		this.cleanupListeners?.();
 		this.cleanupListeners = null;
 		this.tracking = false;
+	}
+
+	async connectRemoteSession() {
+		if (!isBrowser) return;
+		const generation = this.identityGeneration;
+		try {
+			const started = await startActivitySession();
+			if (generation !== this.identityGeneration) {
+				void stopActivitySession(started.session_id, 0).catch(() => undefined);
+				return;
+			}
+			this.remoteSessionId = started.session_id;
+			this.applyRemoteToday(started.today);
+			this.remoteSynced = true;
+		} catch {
+			// Tamu (401) atau consent tab_activity mati (403): tetap lanjut lokal.
+			if (generation === this.identityGeneration) this.remoteSessionId = null;
+		}
+	}
+
+	async sendRemoteHeartbeat() {
+		if (!isBrowser || !this.remoteSessionId) return;
+		if (document.visibilityState !== 'visible') return;
+		const generation = this.identityGeneration;
+		const delta = this.pendingTabDelta;
+		this.pendingTabDelta = 0;
+		try {
+			const res = await heartbeatActivitySession(this.remoteSessionId, delta);
+			if (generation !== this.identityGeneration) return;
+			if (res.session_id) this.remoteSessionId = res.session_id;
+			this.applyRemoteToday(res.today);
+			this.remoteSynced = true;
+		} catch (err) {
+			this.pendingTabDelta += delta;
+			if (isApiError(err) && err.status === 409) {
+				// Sesi sudah ditutup di server -> buka sesi baru.
+				this.remoteSessionId = null;
+				void this.connectRemoteSession();
+			} else if (isApiError(err) && (err.status === 401 || err.status === 403)) {
+				this.remoteSessionId = null;
+			}
+		}
+	}
+
+	async stopRemoteSession() {
+		const sid = this.remoteSessionId;
+		if (!sid) return;
+		const delta = this.pendingTabDelta;
+		this.pendingTabDelta = 0;
+		this.remoteSessionId = null;
+		try {
+			await stopActivitySession(sid, delta);
+		} catch {
+			// Best effort saat tab ditutup.
+		}
+	}
+
+	async refreshRemoteSummary(days = 7, signal?: AbortSignal) {
+		try {
+			const [today, rhythm] = await Promise.all([
+				fetchActivityToday(signal),
+				fetchActivityRhythm(days, signal)
+			]);
+			this.applyRemoteToday(today);
+			this.remoteRhythm = rhythm;
+			this.remoteSynced = true;
+		} catch {
+			// Abaikan bila belum autentikasi atau consent mati.
+		}
+	}
+
+	private applyRemoteToday(today: ActivityTodaySummary | null | undefined) {
+		if (!today) return;
+		this.remoteToday = today;
+		if (today.active_seconds > this.todaySeconds) {
+			this.todaySeconds = today.active_seconds;
+		}
+		if (today.sessions > this.todaySessions) {
+			this.todaySessions = today.sessions;
+		}
 	}
 
 	/** Catat penyelesaian 1 sesi Focus Room pada jam berjalan (+20 poin bonus sesi) */
@@ -379,7 +557,7 @@ class ProductiveTimeStore {
 		this.lastInteractionMs = Date.now();
 		if (isBrowser) {
 			try {
-				localStorage.removeItem(STORAGE_KEY);
+				localStorage.removeItem(this.scopeKey);
 			} catch {
 				// Abaikan
 			}
@@ -387,6 +565,7 @@ class ProductiveTimeStore {
 	}
 
 	private recordTabSwitch() {
+		this.pendingTabDelta += 1;
 		const now = new Date();
 		const hour = now.getHours();
 		const prev = this.todayHourly[hour] ?? emptyHourlyStats();
@@ -454,7 +633,7 @@ class ProductiveTimeStore {
 			hourly: this.todayHourly
 		};
 		this.daysMap = { ...this.daysMap, [this.activeDate]: record };
-		writeStorage({ days: this.daysMap });
+		writeStorage({ days: this.daysMap }, this.scopeKey);
 	}
 }
 

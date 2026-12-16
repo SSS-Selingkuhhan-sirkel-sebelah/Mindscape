@@ -102,7 +102,7 @@
 				{#if isOpen}
 					<div
 						{...props}
-						class="fixed inset-0 z-50 bg-[#0b1220]/65 backdrop-blur-sm"
+						class="fixed inset-0 z-50 bg-[var(--glass-scrim)] backdrop-blur-sm"
 						transition:fade={{ duration: motionSafe(DURATION.drawer) }}
 					></div>
 				{/if}
@@ -114,7 +114,7 @@
 				{#if isOpen}
 					<div
 						{...props}
-						class="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[24px] border border-border bg-surface p-6 text-center shadow-lift sm:p-8"
+						class="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[24px] border glass p-6 text-center shadow-lift sm:p-8"
 						transition:fly={{ y: 10, duration: motionSafe(DURATION.drawer) }}
 					>
 						<div class="flex items-center justify-between gap-2">

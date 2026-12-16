@@ -1,34 +1,143 @@
 <script lang="ts">
-	import { Check, Trash2, RotateCcw, ShieldCheck } from '@lucide/svelte';
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { Check, Trash2, RotateCcw, ShieldCheck, Info } from '@lucide/svelte';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Eyebrow from '#lib/components/ui/Eyebrow.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import ConsentList from '#lib/components/domain/ConsentList.svelte';
-	import { PRIVACY_MATRIX } from '#lib/mock/features.js';
+	import { isApiError } from '#lib/api/client.js';
+	import { deleteMyData } from '#lib/api/mindscape.js';
+	import { CONSENT_ITEMS, PRIVACY_MATRIX } from '#lib/mock/features.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { consent } from '#lib/stores/consent.svelte.js';
 	import { checkin } from '#lib/stores/checkin.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
 	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
+	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { reveal } from '#lib/utils/reveal.js';
 	import type { ConsentState } from '#lib/types/domain.js';
 
 	let confirmOpen = $state(false);
+	let confirmText = $state('');
+	let deleting = $state(false);
+	let deleteError = $state('');
+	let savingSignalKey = $state<keyof ConsentState | null>(null);
 
-	function handleConsentChange(key: keyof ConsentState, next: boolean) {
-		consent.setKey(key, next);
-		toast.push(next ? 'Izin sinyal diaktifkan.' : 'Izin sinyal dimatikan.', 'neutral');
+	const isConfirmValid = $derived(confirmText.trim().toUpperCase() === 'HAPUS');
+
+	const requestedSignalParam = $derived(page.url.searchParams.get('signal')?.trim() ?? '');
+	const highlightedConsent = $derived(
+		requestedSignalParam
+			? (CONSENT_ITEMS.find(
+					(item) => item.apiSignal === requestedSignalParam || item.key === requestedSignalParam
+				) ?? null)
+			: null
+	);
+	const highlightedIsEnabled = $derived(
+		highlightedConsent ? consent.state[highlightedConsent.key] : false
+	);
+
+	onMount(async () => {
+		await auth.hydrate();
+		if (auth.isAuthenticated) {
+			await consent.syncFromApi();
+		}
+	});
+
+	function openDeleteModal() {
+		confirmText = '';
+		deleteError = '';
+		confirmOpen = true;
 	}
 
-	function confirmDeleteAll() {
-		baselineStatus.clearAllData();
-		checkin.reset();
-		productiveTime.reset();
-		consent.disableAll();
-		confirmOpen = false;
-		toast.push('Seluruh data lokal berhasil dihapus.', 'teal');
+	function handleModalOpenChange(nextOpen: boolean) {
+		if (!nextOpen && !deleting) {
+			confirmText = '';
+			deleteError = '';
+		}
+	}
+
+	async function handleConsentChange(key: keyof ConsentState, next: boolean) {
+		const meta = CONSENT_ITEMS.find((item) => item.key === key);
+		const label = meta ? meta.label : 'Izin sinyal';
+
+		if (auth.isAuthenticated) {
+			savingSignalKey = key;
+			const ok = await consent.saveKeyToApi(key, next);
+			savingSignalKey = null;
+			if (ok) {
+				toast.push(
+					next ? `${label} diaktifkan dan disimpan.` : `${label} dimatikan dan disimpan.`,
+					next ? 'teal' : 'neutral'
+				);
+			} else {
+				toast.push(
+					'Gagal menyimpan perubahan izin ke server. Periksa koneksi atau status sesi masukmu, lalu coba lagi.',
+					'amber'
+				);
+			}
+			return;
+		}
+
+		consent.setKey(key, next);
+		toast.push(next ? `${label} diaktifkan.` : `${label} dimatikan.`, next ? 'teal' : 'neutral');
+	}
+
+	async function confirmDeleteAll() {
+		if (!isConfirmValid || deleting) return;
+		deleteError = '';
+
+		if (!auth.isAuthenticated) {
+			baselineStatus.clearAllData();
+			checkin.reset();
+			productiveTime.reset();
+			consent.disableAll();
+			safetyStore.setStatus(null);
+			confirmOpen = false;
+			confirmText = '';
+			toast.push('Seluruh data lokal berhasil dihapus.', 'teal');
+			return;
+		}
+
+		deleting = true;
+		try {
+			await deleteMyData(confirmText.trim());
+			auth.setUser(null);
+			safetyStore.setStatus(null);
+			baselineStatus.clearAllData();
+			checkin.reset();
+			consent.disableAll();
+			productiveTime.reset();
+			confirmOpen = false;
+			confirmText = '';
+			toast.push('Seluruh data akun dan lokal berhasil dihapus permanen.', 'teal');
+			await goto('/');
+		} catch (err) {
+			if (isApiError(err)) {
+				if (err.status === 400 || err.code === 'VALIDATION_ERROR') {
+					deleteError = err.message || 'Frasa konfirmasi belum sesuai. Ketik HAPUS untuk melanjutkan.';
+				} else if (err.status === 401) {
+					auth.setUser(null);
+					deleteError =
+						'Sesi masukmu telah berakhir. Silakan masuk kembali jika ingin menghapus data di server.';
+				} else if (err.code === 'NETWORK_ERROR') {
+					deleteError =
+						'Tidak dapat terhubung ke server Mindscape. Periksa koneksi internetmu lalu coba lagi.';
+				} else {
+					deleteError = err.message || 'Gagal menghapus data di server. Coba beberapa saat lagi.';
+				}
+			} else {
+				deleteError = 'Terjadi kendala saat menghapus data. Coba beberapa saat lagi.';
+			}
+			toast.push(deleteError, 'amber');
+		} finally {
+			deleting = false;
+		}
 	}
 
 	function restoreDemoData() {
@@ -100,12 +209,75 @@
 	<!-- 3. Granular Consent Control Card ("Izin Sinyal Perilaku") -->
 	<div use:reveal={{ delay: 0.06 }}>
 		<Card as="section" aria-label="Izin Sinyal Perilaku" padding="lg" class="space-y-5 rounded-2xl">
-		<div class="space-y-1">
-			<h2 class="font-display text-headline-md font-medium text-heading">Izin Sinyal Perilaku</h2>
-			<p class="text-sm text-ink-2">
-				Perubahan langsung berlaku di Focus Room. Mematikan izin akan menghentikan pengumpulan sinyal terkait.
-			</p>
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div class="space-y-1">
+				<h2 class="font-display text-headline-md font-medium text-heading">Izin Sinyal Perilaku</h2>
+				<p class="text-sm text-ink-2">
+					Perubahan langsung berlaku di Focus Room, Check-in, dan Coach AI. Mematikan izin akan menghentikan pengumpulan
+					sinyal terkait.
+				</p>
+			</div>
+			{#if consent.loading}
+				<span class="rounded-full border border-border bg-subtle px-3 py-1 text-xs font-medium text-ink-3">
+					Menyinkronkan…
+				</span>
+			{/if}
 		</div>
+
+		{#if requestedSignalParam}
+			<div
+				role="status"
+				class="flex flex-col gap-3 rounded-xl border px-4 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between {highlightedIsEnabled
+					? 'border-teal/40 bg-teal-subtle text-ink'
+					: 'border-amber/40 bg-amber-tint text-ink'}"
+			>
+				<div class="flex items-start gap-2.5">
+					<Info
+						class="mt-0.5 size-4 shrink-0 {highlightedIsEnabled ? 'text-teal' : 'text-amber-ink'}"
+						aria-hidden="true"
+					/>
+					<div class="space-y-0.5">
+						{#if highlightedConsent}
+							{#if highlightedIsEnabled}
+								<p class="font-semibold text-heading">
+									Izin {highlightedConsent.label} sudah aktif.
+								</p>
+								<p class="text-xs leading-relaxed text-ink-2">
+									Sinyal <code class="font-metric rounded bg-surface/80 px-1.5 py-0.5 text-[11px]">{highlightedConsent.apiSignal}</code>
+									kini diizinkan. Kamu bisa kembali ke fitur sebelumnya.
+								</p>
+							{:else}
+								<p class="font-semibold text-heading">
+									Fitur sebelumnya memerlukan izin: {highlightedConsent.label}
+								</p>
+								<p class="text-xs leading-relaxed text-ink-2">
+									Aktifkan sinyal <code class="font-metric rounded bg-surface/80 px-1.5 py-0.5 text-[11px]">{highlightedConsent.apiSignal}</code>
+									di bawah agar fitur tersebut dapat memproses datamu.
+								</p>
+							{/if}
+						{:else}
+							<p class="font-semibold text-heading">
+								Izin sinyal diperlukan (<code class="font-metric text-xs">{requestedSignalParam}</code>)
+							</p>
+							<p class="text-xs leading-relaxed text-ink-2">
+								Pilih dan aktifkan sinyal terkait pada daftar di bawah sesuai preferensimu.
+							</p>
+						{/if}
+					</div>
+				</div>
+
+				{#if highlightedConsent && !highlightedIsEnabled}
+					<Button
+						variant="support"
+						shape="pill"
+						loading={savingSignalKey === highlightedConsent.key}
+						onclick={() => handleConsentChange(highlightedConsent.key, true)}
+					>
+						Aktifkan sekarang
+					</Button>
+				{/if}
+			</div>
+		{/if}
 
 		<ConsentList value={consent.state} onChange={handleConsentChange} showDetails />
 
@@ -146,7 +318,7 @@
 				shape="pill"
 				icon={Trash2}
 				disabled={baselineStatus.dataCleared}
-				onclick={() => (confirmOpen = true)}
+				onclick={openDeleteModal}
 			>
 				{baselineStatus.dataCleared ? 'Data sudah dihapus' : 'Hapus semua data'}
 			</Button>
@@ -157,12 +329,51 @@
 
 <Modal
 	bind:open={confirmOpen}
+	onOpenChange={handleModalOpenChange}
 	requireExplicit
 	title="Hapus semua data secara permanen?"
-	description="Seluruh riwayat check-in, baseline personal, sesi Focus Room, langkah ringan, dan log coach akan dihapus dan tidak dapat dipulihkan."
+	description="Seluruh riwayat check-in, baseline personal, sesi Focus Room, langkah ringan, dan log coach akan dihapus permanen dan tidak dapat dipulihkan."
 >
+	<div class="space-y-3">
+		<div class="space-y-1.5">
+			<label for="delete-confirm-input" class="block text-sm font-medium text-heading">
+				Ketik <span class="font-metric font-semibold text-danger-ink">HAPUS</span> untuk mengonfirmasi
+			</label>
+			<input
+				id="delete-confirm-input"
+				type="text"
+				bind:value={confirmText}
+				disabled={deleting}
+				autocomplete="off"
+				autocapitalize="characters"
+				placeholder="HAPUS"
+				class="w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-heading placeholder:text-ink-3 focus:border-danger focus:outline-none disabled:opacity-50"
+			/>
+		</div>
+
+		{#if deleteError}
+			<p
+				role="alert"
+				class="rounded-[var(--radius-control)] border border-danger-border bg-danger-tint/60 px-3.5 py-2.5 text-xs leading-relaxed text-danger-ink"
+			>
+				{deleteError}
+			</p>
+		{/if}
+	</div>
+
 	{#snippet footer()}
-		<Button variant="secondary" shape="pill" onclick={() => (confirmOpen = false)}>Batal</Button>
-		<Button variant="destructive" shape="pill" icon={Trash2} onclick={confirmDeleteAll}>Ya, hapus permanen</Button>
+		<Button variant="secondary" shape="pill" disabled={deleting} onclick={() => (confirmOpen = false)}>
+			Batal
+		</Button>
+		<Button
+			variant="destructive"
+			shape="pill"
+			icon={Trash2}
+			loading={deleting}
+			disabled={!isConfirmValid || deleting}
+			onclick={confirmDeleteAll}
+		>
+			Ya, hapus permanen
+		</Button>
 	{/snippet}
 </Modal>

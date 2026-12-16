@@ -20,7 +20,7 @@
 </script>
 
 <header
-	class="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:hidden print:hidden"
+	class="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b glass px-3 sm:hidden print:hidden"
 >
 	<div class="flex min-w-0 items-center gap-1.5">
 		<span class="min-[420px]:hidden">

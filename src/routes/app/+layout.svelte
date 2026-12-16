@@ -1,24 +1,41 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { HeartHandshake, ArrowRight } from '@lucide/svelte';
 	import Sidebar from '#lib/components/layout/Sidebar.svelte';
 	import TopBar from '#lib/components/layout/TopBar.svelte';
 	import BottomNav from '#lib/components/layout/BottomNav.svelte';
 	import DisclaimerFooter from '#lib/components/domain/DisclaimerFooter.svelte';
 	import QuickCalmModal from '#lib/components/domain/QuickCalmModal.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Skeleton from '#lib/components/ui/Skeleton.svelte';
+	import { auth } from '#lib/stores/auth.svelte.js';
+	import { consent } from '#lib/stores/consent.svelte.js';
+	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
+	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
-	// Mulai hitung durasi Jam Produktif saat pengguna masuk area /app sampai tab ditutup.
+	// Mulai hitung durasi Jam Produktif, pulihkan sesi (`GET /me`), lalu muat cache workspace secara paralel.
 	onMount(() => {
+		void (async () => {
+			await auth.hydrate();
+			if (auth.isAuthenticated && auth.user) {
+				void workspace.loadCore(auth.user.id);
+				void safetyStore.refresh();
+				void consent.syncFromApi();
+			}
+		})();
 		productiveTime.startTracking();
 		return () => productiveTime.stopTracking();
 	});
 
 	// Focus Room berjalan imersif tanpa sidebar & bottom nav (sesuai design.md bagian 4).
-	const isImmersive = $derived(page.url.pathname === '/app/focus' || page.url.pathname.startsWith('/app/focus/'));
+	const isImmersive = $derived(
+		page.url.pathname === '/app/focus' || page.url.pathname.startsWith('/app/focus/')
+	);
 </script>
 
 <a
@@ -44,7 +61,58 @@
 				? ''
 				: 'pb-24 sm:pb-10'}"
 		>
-			{@render children()}
+			{#if safetyStore.active}
+				<aside
+					aria-label="Ruang bantuan aktif"
+					class="mb-6 flex flex-col gap-3 rounded-2xl border border-teal/40 bg-teal-subtle px-5 py-4 text-ink sm:flex-row sm:items-center sm:justify-between"
+				>
+					<div class="flex items-start gap-3">
+						<HeartHandshake class="mt-0.5 size-5 shrink-0 text-teal" aria-hidden="true" />
+						<div class="space-y-0.5">
+							<p class="text-sm font-semibold text-heading">
+								{safetyStore.status?.title || 'Ruang bantuan sedang aktif'}
+							</p>
+							<p class="text-xs leading-relaxed text-ink-2">
+								Langkah harian dijeda sementara untuk memberimu ruang tenang. Kamu bisa melihat
+								kontak bantuan atau menutupnya kapan pun kamu siap.
+							</p>
+						</div>
+					</div>
+					<Button href="/bantuan" variant="support" shape="pill" icon={ArrowRight} class="shrink-0">
+						Buka Ruang Bantuan
+					</Button>
+				</aside>
+			{/if}
+
+			{#if auth.hydrateError}
+				<div
+					class="flex max-w-lg flex-col gap-3 rounded-2xl border border-amber/40 bg-subtle px-5 py-4"
+				>
+					<p class="text-sm font-semibold text-heading">Sesi belum bisa dipulihkan</p>
+					<p class="text-xs leading-relaxed text-ink-2">{auth.hydrateError}</p>
+					<div>
+						<Button
+							variant="outline"
+							shape="pill"
+							size="md"
+							onclick={() => void auth.hydrate(true)}
+						>
+							Coba lagi
+						</Button>
+					</div>
+				</div>
+			{:else if auth.isResolving}
+				<div class="space-y-5" aria-busy="true" aria-label="Memulihkan sesi akun">
+					<Skeleton class="h-9 w-2/3 max-w-md" />
+					<Skeleton class="h-4 w-1/2 max-w-sm" />
+					<div class="grid gap-4 sm:grid-cols-2">
+						<Skeleton class="h-40 rounded-2xl" />
+						<Skeleton class="h-40 rounded-2xl" />
+					</div>
+				</div>
+			{:else}
+				{@render children()}
+			{/if}
 			<DisclaimerFooter />
 		</main>
 	</div>

@@ -88,7 +88,9 @@ export interface ConsentState {
 	typing: boolean;
 	tabSwitch: boolean;
 	idle: boolean;
+	scroll: boolean;
 	checkin: boolean;
+	coachLlm: boolean;
 }
 
 export interface CheckinEntry {

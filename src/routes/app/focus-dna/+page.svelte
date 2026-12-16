@@ -1,5 +1,14 @@
 <script lang="ts">
-	import { Sprout, Check, ArrowRight, CalendarCheck2, Laptop } from '@lucide/svelte';
+	import { onMount } from 'svelte';
+	import {
+		Sprout,
+		Check,
+		ArrowRight,
+		CalendarCheck2,
+		Laptop,
+		Lock,
+		RefreshCw
+	} from '@lucide/svelte';
 	import { page } from '$app/state';
 	import Card from '#lib/components/ui/Card.svelte';
 	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
@@ -10,32 +19,272 @@
 	import ConfidenceBadge from '#lib/components/domain/ConfidenceBadge.svelte';
 	import RhythmBar24h from '#lib/components/domain/RhythmBar24h.svelte';
 	import HourHeatStrip from '#lib/components/domain/HourHeatStrip.svelte';
+	import { isApiError } from '#lib/api/client.js';
+	import { fetchFocusDna, type FocusDnaResponse } from '#lib/api/mindscape.js';
 	import { TODAY_SUMMARY } from '#lib/mock/demo.js';
 	import {
 		FOCUS_DNA_HOURS,
 		FOCUS_DNA_SCHEDULE,
 		DEFAULT_SCHEDULE_UNDER_5_DAYS,
-		type ScheduleSlot
+		type HourBlock
 	} from '#lib/mock/features.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
+	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import {
 		productiveTime,
 		formatDateShortId,
 		formatProductiveHuman
 	} from '#lib/stores/productiveTime.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { formatNumber } from '#lib/utils/format.js';
+	import { demoDataAllowed } from '#lib/utils/session.js';
 	import { reveal, revealGroup } from '#lib/utils/reveal.js';
+	import type { ConfidenceLevel } from '#lib/types/domain.js';
+
+	type ScheduleDisplaySlot = {
+		time: string;
+		title: string;
+		difficulty: 'berat' | 'sedang' | 'ringan' | 'jeda';
+		note: string;
+	};
 
 	const qaState = $derived(page.url.searchParams.get('state'));
-	const isUnder5Days = $derived(qaState === 'learning' || baselineStatus.activeDays < 5);
-	const schedule = $derived(isUnder5Days ? DEFAULT_SCHEDULE_UNDER_5_DAYS : FOCUS_DNA_SCHEDULE);
+	const isPersonal = $derived(auth.isPersonalAccount);
+	const canUseDemo = $derived(demoDataAllowed(auth.sessionMode));
+
+	const EMPTY_HOURS: HourBlock[] = Array.from({ length: 24 }, (_, hour) => ({
+		hour,
+		label: String(hour).padStart(2, '0'),
+		score: 0,
+		zone: 'istirahat',
+		activeSeconds: 0,
+		tabSwitches: 0,
+		completedSessions: 0
+	}));
+
+	let localFocusDna = $state<FocusDnaResponse | null>(null);
+	let consentBlockedSignal = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
+
+	const focusDna = $derived(localFocusDna ?? workspace.focusDna);
 
 	let acceptedTimes = $state<string[]>([]);
-	let rhythmMode = $state<'live' | 'baseline'>('live');
+	let rhythmMode = $state<'live' | 'baseline'>('baseline');
 	const currentHour = new Date().getHours();
 
+	function formatHourList(hours: number[] | undefined): string | null {
+		if (!hours || hours.length === 0) return null;
+		const unique = [...new Set(hours.filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort(
+			(a, b) => a - b
+		);
+		if (unique.length === 0) return null;
+
+		// Pilih rentang terpanjang (atau rentang pertama bila sama) agar tetap rapi 1 baris di DeepPanel.
+		let bestStart = unique[0];
+		let bestEnd = unique[0];
+		let runStart = unique[0];
+		let runEnd = unique[0];
+		for (let i = 1; i < unique.length; i++) {
+			if (unique[i] === runEnd + 1) {
+				runEnd = unique[i];
+			} else {
+				if (runEnd - runStart > bestEnd - bestStart) {
+					bestStart = runStart;
+					bestEnd = runEnd;
+				}
+				runStart = unique[i];
+				runEnd = unique[i];
+			}
+		}
+		if (runEnd - runStart > bestEnd - bestStart) {
+			bestStart = runStart;
+			bestEnd = runEnd;
+		}
+		return `${String(bestStart).padStart(2, '0')}:00–${String((bestEnd + 1) % 24).padStart(2, '0')}:00`;
+	}
+
+	async function loadFocusDnaData() {
+		if (!auth.isAuthenticated) return;
+		consentBlockedSignal = null;
+		loadError = null;
+		try {
+			const [dnaResult] = await Promise.allSettled([
+				fetchFocusDna(),
+				productiveTime.refreshRemoteSummary(7)
+			]);
+
+			if (dnaResult.status === 'fulfilled') {
+				localFocusDna = dnaResult.value;
+				workspace.focusDna = dnaResult.value;
+			} else {
+				const err = dnaResult.reason;
+				if (isApiError(err) && err.status === 403 && err.code === 'CONSENT_REQUIRED') {
+					consentBlockedSignal =
+						typeof err.details?.signal === 'string' && err.details.signal
+							? err.details.signal
+							: 'typing_dynamics';
+					localFocusDna = null;
+				} else {
+					loadError = isApiError(err)
+						? err.message
+						: 'Gagal memuat Focus DNA dari server. Coba lagi sebentar.';
+				}
+			}
+		} finally {
+		}
+	}
+
+	onMount(() => {
+		void (async () => {
+			await auth.hydrate();
+			if (auth.isAuthenticated) {
+				await loadFocusDnaData();
+			}
+		})();
+	});
+
+	const isQaLearning = $derived(qaState === 'learning');
+	const isLiveCollectingDna = $derived(
+		Boolean(
+			auth.isAuthenticated &&
+			focusDna &&
+			(focusDna.status === 'belum_ada_data' || focusDna.status === 'belum_cukup_data')
+		)
+	);
+	const isUnder5Days = $derived(
+		isQaLearning ||
+			(isPersonal && (focusDna?.status !== 'siap' || (focusDna?.active_days ?? 0) < 5)) ||
+			(!auth.isAuthenticated && baselineStatus.activeDays < 5)
+	);
+
+	const activeDaysCount = $derived.by(() => {
+		if (qaState === 'learning') return Math.min(baselineStatus.activeDays, 3);
+		if (focusDna && auth.isAuthenticated) return focusDna.active_days;
+		if (isPersonal) return 0;
+		return isUnder5Days ? Math.min(baselineStatus.activeDays, 3) : TODAY_SUMMARY.activeDays;
+	});
+
+	const minActiveDays = $derived(
+		auth.isAuthenticated && focusDna ? Math.max(1, focusDna.min_active_days || 5) : 5
+	);
+
+	const daysNeeded = $derived(
+		auth.isAuthenticated && focusDna
+			? Math.max(0, focusDna.days_needed)
+			: Math.max(0, minActiveDays - activeDaysCount)
+	);
+
+	const learningProgressPct = $derived(
+		Math.min(100, Math.max(0, Math.round((activeDaysCount / Math.max(1, minActiveDays)) * 100)))
+	);
+
+	const confidenceLevel = $derived.by<ConfidenceLevel>(() => {
+		if (isUnder5Days) return 'rendah';
+		if (auth.isAuthenticated && focusDna) {
+			if (focusDna.active_days >= 14) return 'tinggi';
+			if (focusDna.active_days >= 7) return 'sedang';
+			return 'rendah';
+		}
+		return isPersonal ? 'rendah' : TODAY_SUMMARY.confidence;
+	});
+
+	// Ringkasan live dari GET /activity/today (via productiveTime.remoteToday) + Focus DNA
+	const remoteToday = $derived(productiveTime.remoteToday);
+	const remoteRhythm = $derived(productiveTime.remoteRhythm);
+	const hasRemoteRhythm = $derived(Boolean(remoteRhythm && remoteRhythm.hours.length === 24));
+
+	const liveActiveSeconds = $derived(
+		remoteToday
+			? Math.max(productiveTime.todayActiveSeconds, remoteToday.active_seconds)
+			: productiveTime.todayActiveSeconds
+	);
+	const liveTargetMinutes = $derived(remoteToday?.target_minutes ?? 120);
+	const liveProgressPct = $derived(
+		remoteToday
+			? Math.min(100, Math.round(remoteToday.progress_percent))
+			: Math.min(100, Math.round((liveActiveSeconds / Math.max(1, liveTargetMinutes * 60)) * 100))
+	);
+	const liveTabSwitchCount = $derived(
+		remoteToday
+			? Math.max(productiveTime.todayTabSwitches, remoteToday.tab_switch_count)
+			: productiveTime.todayTabSwitches
+	);
+	const liveDistractionRate = $derived(remoteToday?.distraction_rate ?? null);
+
+	const goldenWindowLabel = $derived(
+		formatHourList(focusDna?.golden_hours) ??
+			remoteRhythm?.productive_window?.label ??
+			(canUseDemo ? TODAY_SUMMARY.goldenWindow : '—')
+	);
+
+	const sluggishWindowLabel = $derived(
+		formatHourList(focusDna?.sluggish_hours) ??
+			remoteRhythm?.distraction_window?.label ??
+			(canUseDemo ? TODAY_SUMMARY.slumpWindow : '—')
+	);
+
+	const optimalFocusMinutes = $derived(
+		focusDna && focusDna.optimal_focus_minutes > 0
+			? Math.round(focusDna.optimal_focus_minutes)
+			: canUseDemo
+				? TODAY_SUMMARY.optimalDurationMin
+				: 0
+	);
+
+	const remoteRhythmBlocks = $derived.by<HourBlock[] | null>(() => {
+		if (!remoteRhythm || remoteRhythm.hours.length !== 24) return null;
+		return remoteRhythm.hours.map((h) => ({
+			hour: h.hour,
+			label: String(h.hour).padStart(2, '0'),
+			score: Math.max(0, Math.min(100, Math.round(h.score))),
+			zone: h.zone === 'produktif' ? 'emas' : h.zone,
+			activeSeconds: h.active_seconds,
+			tabSwitches: h.tab_switch_count,
+			completedSessions: h.completed_events
+		}));
+	});
+
 	const displayedHours = $derived(
-		rhythmMode === 'live' ? productiveTime.todayHourlyBlocks : FOCUS_DNA_HOURS
+		rhythmMode === 'live'
+			? productiveTime.todayHourlyBlocks
+			: (remoteRhythmBlocks ?? (canUseDemo ? FOCUS_DNA_HOURS : EMPTY_HOURS))
+	);
+
+	const defaultRhythmHour = $derived.by(() => {
+		if (rhythmMode === 'live') return currentHour;
+		if (remoteRhythm?.peak_hour !== undefined) return remoteRhythm.peak_hour;
+		if (focusDna?.golden_hours?.length) return focusDna.golden_hours[0];
+		return 10;
+	});
+
+	const schedule = $derived.by<ScheduleDisplaySlot[]>(() => {
+		if (auth.isAuthenticated && focusDna?.schedule?.blocks?.length) {
+			return focusDna.schedule.blocks.map((b) => ({
+				time: `${b.start}–${b.end}`,
+				title: b.title,
+				difficulty: b.difficulty,
+				note: b.reason
+			}));
+		}
+		if (isPersonal) return [];
+		const fallback = isUnder5Days ? DEFAULT_SCHEDULE_UNDER_5_DAYS : FOCUS_DNA_SCHEDULE;
+		return fallback.map((s) => ({
+			time: s.time,
+			title: s.title,
+			difficulty: s.type,
+			note: s.note
+		}));
+	});
+
+	const scheduleNote = $derived(
+		auth.isAuthenticated && focusDna?.schedule?.note
+			? focusDna.schedule.note
+			: isPersonal
+				? 'Jadwal personal belum tersedia. Teruskan sesi Focus Room agar pola ritmemu terbentuk.'
+				: isUnder5Days
+					? 'Panduan ritme umum sambil menunggu 5 hari data Focus DNA pribadimu.'
+					: 'Disusun otomatis menyesuaikan Jam Emas dan Jam Lesumu.'
 	);
 
 	const allAccepted = $derived(
@@ -56,22 +305,27 @@
 		toast.push('Semua usulan jadwal masuk ke daftar tugas Focus Room.', 'teal');
 	}
 
-	function rowAccent(type: ScheduleSlot['type']): string {
-		if (type === 'berat') return 'border-l-teal';
-		if (type === 'jeda') return 'border-l-amber';
+	function rowAccent(difficulty: ScheduleDisplaySlot['difficulty']): string {
+		if (difficulty === 'berat') return 'border-l-teal';
+		if (difficulty === 'sedang') return 'border-l-ocean';
+		if (difficulty === 'jeda') return 'border-l-amber';
 		return 'border-l-border-strong';
 	}
 
-	function pillTone(type: ScheduleSlot['type']): 'teal' | 'neutral' | 'amber' {
-		if (type === 'berat') return 'teal';
-		if (type === 'jeda') return 'amber';
+	function pillTone(
+		difficulty: ScheduleDisplaySlot['difficulty']
+	): 'teal' | 'ocean' | 'neutral' | 'amber' {
+		if (difficulty === 'berat') return 'teal';
+		if (difficulty === 'sedang') return 'ocean';
+		if (difficulty === 'jeda') return 'amber';
 		return 'neutral';
 	}
 
-	function badgeLabel(type: ScheduleSlot['type']): string {
-		if (type === 'berat') return 'Jam Produktif · Tugas Berat';
-		if (type === 'jeda') return 'Jeda & Pemulihan';
-		return 'Normal · Tugas Ringan';
+	function badgeLabel(difficulty: ScheduleDisplaySlot['difficulty']): string {
+		if (difficulty === 'berat') return 'Jam Emas · Tugas Berat';
+		if (difficulty === 'sedang') return 'Stabil · Tugas Sedang';
+		if (difficulty === 'jeda') return 'Jeda & Pemulihan';
+		return 'Ringan · Tugas Ringan';
 	}
 </script>
 
@@ -100,101 +354,195 @@
 	<!-- 1. Editorial Header -->
 	<header class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
 		<div class="space-y-1">
-			<h1 class="font-display text-display-mobile font-semibold tracking-[-0.02em] text-heading sm:text-[36px] sm:leading-[42px]">
+			<h1
+				class="font-display text-display-mobile font-semibold tracking-[-0.02em] text-heading sm:text-[36px] sm:leading-[42px]"
+			>
 				<AccentText>Focus DNA</AccentText> Pribadimu
 			</h1>
 			<p class="max-w-2xl text-sm text-ink-2">
-				Pola jam fokus terbaikmu berdasarkan riwayat sesi di Focus Room — bukan jadwal generik untuk semua orang.
+				Pola jam fokus terbaikmu berdasarkan riwayat sesi di Focus Room — bukan jadwal generik untuk
+				semua orang.
 			</p>
 		</div>
 
-		<ConfidenceBadge
-			level={isUnder5Days ? 'rendah' : TODAY_SUMMARY.confidence}
-			days={isUnder5Days ? Math.min(baselineStatus.activeDays, 3) : TODAY_SUMMARY.activeDays}
-		/>
+		<ConfidenceBadge level={confidenceLevel} days={activeDaysCount} />
 	</header>
+
+	{#if consentBlockedSignal}
+		<div
+			role="status"
+			class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber/45 bg-amber-tint/70 px-4 py-3.5"
+		>
+			<div class="flex items-start gap-2.5 text-xs leading-relaxed text-amber-ink sm:text-[13px]">
+				<Lock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+				<span>
+					Izin <strong class="font-semibold">{consentBlockedSignal}</strong> sedang nonaktif. Kartu di
+					bawah menampilkan pratinjau ritme sampai izin diaktifkan di Pusat Privasi.
+				</span>
+			</div>
+			<div class="flex items-center gap-2">
+				<Button
+					href="/app/privasi?signal={encodeURIComponent(consentBlockedSignal)}"
+					variant="deep"
+					shape="pill"
+					size="md"
+					class="px-4 text-xs"
+				>
+					Atur di Privasi
+				</Button>
+				<Button
+					variant="outline"
+					shape="pill"
+					size="md"
+					icon={RefreshCw}
+					onclick={loadFocusDnaData}
+					class="text-xs"
+				>
+					Muat ulang
+				</Button>
+			</div>
+		</div>
+	{:else if isLiveCollectingDna}
+		<div
+			role="status"
+			class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ocean/30 bg-subtle/80 px-4 py-3"
+		>
+			<p class="text-xs leading-relaxed text-ink-2 sm:text-[13px]">
+				<strong class="font-semibold text-heading">
+					Focus DNA sedang dipelajari ({activeDaysCount}/{minActiveDays} hari aktif).
+				</strong>
+				Tampilan di bawah memakai pratinjau ritme sambil menunggu data sesi Focus Room milikmu.
+			</p>
+			<Button href="/app/focus" variant="deep" shape="pill" size="md" class="px-4 text-xs">
+				Mulai Focus Room
+			</Button>
+		</div>
+	{/if}
+
+	{#if loadError}
+		<Card
+			tone="subtle"
+			padding="md"
+			class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-amber/40"
+		>
+			<p class="text-xs text-ink-2">{loadError}</p>
+			<Button variant="outline" size="md" shape="pill" icon={RefreshCw} onclick={loadFocusDnaData}>
+				Coba lagi
+			</Button>
+		</Card>
+	{/if}
 
 	{#if isUnder5Days}
 		<div use:reveal>
 			<Card tone="subtle" padding="lg" class="space-y-4 rounded-[20px]">
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<Pill tone="ocean" icon={Sprout}>Data aktif kurang dari 5 hari</Pill>
-				<span class="font-metric text-xs text-ink-2">
-					{Math.min(baselineStatus.activeDays, 3)} / 5 hari aktif
-				</span>
-			</div>
-			<h2 class="font-display text-headline-md font-medium text-heading">
-				Focus DNA sedang mempelajari ritme harianmu
-			</h2>
-			<p class="max-w-2xl text-sm leading-relaxed text-ink-2">
-				Focus DNA membutuhkan minimal <strong class="font-metric text-heading">5 hari aktif</strong> untuk menemukan jam
-				produktif dan jam lesu personalmu. Sementara itu, kamu bisa memakai panduan jadwal awal di bawah ini.
-			</p>
-			<div class="h-2 w-full max-w-md overflow-hidden rounded-full bg-border">
-				<div class="h-full rounded-full bg-ocean transition-all duration-500" style="width: 60%"></div>
-			</div>
-			<div class="pt-1">
-				<Button href="/app/focus" variant="deep" shape="pill" icon={ArrowRight}>Mulai sesi Focus Room</Button>
-			</div>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<Pill tone="ocean" icon={Sprout}>
+						{focusDna?.status === 'belum_ada_data'
+							? 'Belum ada data sesi fokus'
+							: `Data aktif kurang dari ${minActiveDays} hari`}
+					</Pill>
+					<span class="font-metric text-xs text-ink-2">
+						{activeDaysCount} / {minActiveDays} hari aktif{daysNeeded > 0
+							? ` · butuh ${daysNeeded} hari lagi`
+							: ''}
+					</span>
+				</div>
+				<h2 class="font-display text-headline-md font-medium text-heading">
+					Focus DNA sedang mempelajari ritme harianmu
+				</h2>
+				<p class="max-w-2xl text-sm leading-relaxed text-ink-2">
+					Focus DNA membutuhkan minimal <strong class="font-metric text-heading">
+						{minActiveDays} hari aktif
+					</strong>
+					untuk menemukan Jam Emas dan Jam Lesu personalmu{daysNeeded > 0
+						? ` (${daysNeeded} hari aktif lagi)`
+						: ''}. Sementara itu, kamu bisa memakai panduan jadwal awal di bawah ini.
+				</p>
+				<div class="h-2 w-full max-w-md overflow-hidden rounded-full bg-border">
+					<div
+						class="h-full rounded-full bg-ocean transition-all duration-500"
+						style="width: {learningProgressPct}%"
+					></div>
+				</div>
+				<div class="pt-1">
+					<Button href="/app/focus" variant="deep" shape="pill" icon={ArrowRight}>
+						Mulai sesi Focus Room
+					</Button>
+				</div>
 			</Card>
 		</div>
 	{:else}
-		<!-- 2. Top Deep Ocean Anchor Strip (Stitch 1:1 3-column split + WaveArt) -->
+		<!-- 2. Top Deep Ocean Anchor Strip (3-column split + WaveArt) -->
 		<div use:reveal>
 			<DeepPanel
 				as="section"
 				aria-label="Ringkasan Focus DNA"
 				class="grid grid-cols-1 divide-y divide-white/15 md:grid-cols-3 md:divide-x md:divide-y-0"
 			>
-			<WaveArt variant="strip" marker={{ x: 960, y: 48 }} class="opacity-85" />
+				<WaveArt variant="strip" marker={{ x: 960, y: 48 }} class="opacity-85" />
 
-			<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
-				<span class="font-metric inline-flex items-center gap-2 text-[12px] leading-none tracking-wider text-on-deep-2 uppercase">
-					<span class="relative flex size-2" aria-hidden="true">
-						<span class="absolute inline-flex size-full animate-ping rounded-full bg-[#5EEAD4] opacity-75 motion-reduce:animate-none"></span>
-						<span class="relative inline-flex size-2 rounded-full bg-[#5EEAD4]"></span>
+				<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
+					<span
+						class="font-metric inline-flex items-center gap-2 text-[12px] leading-none tracking-wider text-on-deep-2 uppercase"
+					>
+						<span class="relative flex size-2" aria-hidden="true">
+							<span
+								class="absolute inline-flex size-full animate-ping rounded-full bg-[#5EEAD4] opacity-75 motion-reduce:animate-none"
+							></span>
+							<span class="relative inline-flex size-2 rounded-full bg-[#5EEAD4]"></span>
+						</span>
+						WAKTU AKTIF HARI INI
 					</span>
-					WAKTU FOKUS HARI INI
-				</span>
-				<span class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]">
-					{productiveTime.todayTimerDisplay}
-				</span>
-				<span class="text-xs font-medium text-[#5EEAD4]">
-					Aktif nyata {productiveTime.todayActiveHumanDisplay} ({productiveTime.todayFocusRatioPct}%) · Sesi ke-{productiveTime.todaySessions}
-				</span>
-			</div>
+					<span
+						class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]"
+					>
+						{productiveTime.todayTimerDisplay}
+					</span>
+					<span class="text-xs font-medium text-[#5EEAD4]">
+						Aktif {formatProductiveHuman(liveActiveSeconds)} · Target {liveTargetMinutes} mnt ({liveProgressPct}%)
+					</span>
+				</div>
 
-			<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
-				<span class="font-metric text-[12px] leading-none tracking-wider text-on-deep-2 uppercase">
-					RATA-RATA SKOR FOKUS
-				</span>
-				<span class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]">
-					{productiveTime.todayAverageScore > 0 ? `${productiveTime.todayAverageScore}/100` : '—'}
-				</span>
-				<span class="text-xs font-medium text-on-deep-2">
-					{productiveTime.todayCompletedSessions} sesi Focus Room tuntas · {productiveTime.todayActiveHourCount} jam aktif hari ini
-				</span>
-			</div>
+				<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
+					<span
+						class="font-metric text-[12px] leading-none tracking-wider text-on-deep-2 uppercase"
+					>
+						JAM EMAS &amp; DURASI OPTIMAL
+					</span>
+					<span
+						class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]"
+					>
+						{goldenWindowLabel}
+					</span>
+					<span class="text-xs font-medium text-on-deep-2">
+						Durasi optimal <strong class="font-metric text-on-deep">
+							{optimalFocusMinutes} menit
+						</strong>
+						/ blok · {productiveTime.todayCompletedSessions} sesi hari ini
+					</span>
+				</div>
 
-			<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
-				<span class="font-metric text-[12px] leading-none tracking-wider text-on-deep-2 uppercase">
-					LAJU PINDAH TAB
-				</span>
-				<span class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]">
-					{productiveTime.todayTabSwitches}x hari ini
-				</span>
-				<span class="text-xs font-medium text-[#FDE68A]">
-					{#if productiveTime.todayTabSwitches <= 3}
-						Fokus terjaga · Jam rawan lesu {TODAY_SUMMARY.slumpWindow}
-					{:else}
-						Distraksi meningkat · Alihkan ke tugas ringan atau jeda 5 mnt
-					{/if}
-				</span>
-			</div>
+				<div class="relative z-10 flex flex-col gap-2 p-6 sm:p-7">
+					<span
+						class="font-metric text-[12px] leading-none tracking-wider text-on-deep-2 uppercase"
+					>
+						JAM LESU &amp; DISTRAKSI
+					</span>
+					<span
+						class="font-metric text-[26px] leading-[32px] font-medium text-on-deep sm:text-[28px] sm:leading-[34px]"
+					>
+						{sluggishWindowLabel}
+					</span>
+					<span class="text-xs font-medium text-[#FDE68A]">
+						Pindah tab {liveTabSwitchCount}x hari ini{liveDistractionRate !== null
+							? ` · Distraksi ${formatNumber(liveDistractionRate, 1)}/jam`
+							: ''}
+					</span>
+				</div>
 			</DeepPanel>
 		</div>
 
-		<!-- Rekap Jam Produktif Harian (berlanjut jika dibuka lagi di hari yang sama, pisah otomatis saat ganti hari) -->
+		<!-- Rekap Jam Produktif Harian -->
 		<div use:reveal={{ delay: 0.03 }}>
 			<Card padding="md" class="flex flex-col gap-3 rounded-2xl">
 				<div class="flex flex-wrap items-center justify-between gap-2">
@@ -203,7 +551,9 @@
 						<h2 class="text-sm font-semibold text-heading">Catatan Jam Produktif Harian</h2>
 					</div>
 					<span class="text-xs text-ink-3">
-						Aktif sejak masuk hingga tab ditutup · Otomatis terpisah per tanggal
+						{productiveTime.remoteSynced
+							? 'Tersinkron dengan Activity Tracking server · Otomatis terpisah per tanggal'
+							: 'Aktif sejak masuk hingga tab ditutup · Otomatis terpisah per tanggal'}
 					</span>
 				</div>
 
@@ -220,7 +570,9 @@
 							</span>
 							<span class="text-border-strong" aria-hidden="true">·</span>
 							<span class="font-metric font-semibold text-heading">
-								{isToday ? productiveTime.todayTimerDisplay : formatProductiveHuman(day.totalSeconds)}
+								{isToday
+									? productiveTime.todayTimerDisplay
+									: formatProductiveHuman(day.totalSeconds)}
 							</span>
 							<span class="font-metric text-[11px] text-ink-3">({day.sessions} sesi)</span>
 						</div>
@@ -235,7 +587,9 @@
 				<span class="text-xs font-medium text-ink-2">
 					{rhythmMode === 'live'
 						? 'Menampilkan skor fokus real-time hari ini berdasarkan durasi aktif, pindah tab, dan sesi Focus Room.'
-						: 'Menampilkan pola baseline 7 hari sebagai pembanding ritme harianmu.'}
+						: hasRemoteRhythm
+							? `Menampilkan ritme 7 hari dari server (${remoteRhythm?.days_with_data ?? 0} hari berdata${remoteRhythm?.provisional ? ' · sementara' : ''}).`
+							: 'Menampilkan pola baseline 7 hari sebagai pembanding ritme harianmu.'}
 				</span>
 				<div
 					role="tablist"
@@ -247,30 +601,36 @@
 						role="tab"
 						aria-selected={rhythmMode === 'live'}
 						onclick={() => (rhythmMode = 'live')}
-						class="rounded-full px-3 py-1 font-semibold transition-colors duration-[var(--dur-state)] {rhythmMode === 'live'
+						class="rounded-full px-3 py-1 font-semibold transition-colors duration-[var(--dur-state)] {rhythmMode ===
+						'live'
 							? 'bg-ocean text-on-ocean-action'
 							: 'text-ink-2 hover:text-heading'}"
 					>
-						Hari ini (Live)
+						Live hari ini
 					</button>
 					<button
 						type="button"
 						role="tab"
 						aria-selected={rhythmMode === 'baseline'}
 						onclick={() => (rhythmMode = 'baseline')}
-						class="rounded-full px-3 py-1 font-semibold transition-colors duration-[var(--dur-state)] {rhythmMode === 'baseline'
+						class="rounded-full px-3 py-1 font-semibold transition-colors duration-[var(--dur-state)] {rhythmMode ===
+						'baseline'
 							? 'bg-ocean text-on-ocean-action'
 							: 'text-ink-2 hover:text-heading'}"
 					>
-						Pola Baseline
+						{hasRemoteRhythm ? 'Ritme 7 hari (API)' : 'Pola Baseline'}
 					</button>
 				</div>
 			</div>
 
 			<RhythmBar24h
 				hours={displayedHours}
-				defaultHour={rhythmMode === 'live' ? currentHour : 10}
-				sourceBadge={rhythmMode === 'live' ? 'Live · 45% aktif · 35% stabil · 20% sesi' : 'Baseline 7 hari · K-Means k=3'}
+				defaultHour={defaultRhythmHour}
+				sourceBadge={rhythmMode === 'live'
+					? 'Live · 45% aktif · 35% stabil · 20% sesi'
+					: hasRemoteRhythm
+						? `API Ritme ${remoteRhythm?.range_days ?? 7} hari${focusDna?.silhouette != null ? ` · Silhouette ${formatNumber(focusDna.silhouette, 2)}` : ''}`
+						: 'Baseline 7 hari · K-Means k=3'}
 			/>
 		</div>
 
@@ -282,75 +642,79 @@
 		</div>
 	{/if}
 
-	<!-- 5. Bottom Tactile Card: Usulan jadwal tugas hari ini (Stitch editorial timeline) -->
+	<!-- 5. Bottom Tactile Card: Usulan jadwal tugas hari ini -->
 	<div use:reveal={{ delay: 0.1 }}>
 		<Card padding="lg" class="flex flex-col gap-5 rounded-2xl">
-		<div class="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-			<div class="space-y-0.5">
-				<h2 class="font-display text-headline-md font-medium text-heading">
-					{isUnder5Days ? 'Jadwal awal sementara hari ini' : 'Usulan jadwal tugas hari ini'}
-				</h2>
-				<p class="text-xs text-ink-2">
-					{isUnder5Days
-						? 'Panduan ritme umum sambil menunggu 5 hari data Focus DNA pribadimu.'
-						: 'Disusun otomatis menyesuaikan Jam Produktif dan Jam Rawan Lesumu.'}
-				</p>
+			<div
+				class="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between"
+			>
+				<div class="space-y-0.5">
+					<h2 class="font-display text-headline-md font-medium text-heading">
+						{isUnder5Days && !focusDna?.schedule?.blocks?.length
+							? 'Jadwal awal sementara hari ini'
+							: 'Usulan jadwal harian'}
+					</h2>
+					<p class="text-xs text-ink-2">{scheduleNote}</p>
+				</div>
+
+				<div class="flex flex-col items-start gap-1 sm:items-end">
+					<Button
+						variant={allAccepted ? 'support' : 'deep'}
+						shape="pill"
+						icon={allAccepted ? Check : CalendarCheck2}
+						onclick={acceptAll}
+					>
+						{allAccepted ? 'Semua masuk Focus Room' : 'Terima semua ke Focus Room'}
+					</Button>
+					<span class="text-xs text-ink-3">Otomatis masuk ke daftar tugas Focus Room</span>
+				</div>
 			</div>
 
-			<div class="flex flex-col items-start gap-1 sm:items-end">
-				<Button
-					variant={allAccepted ? 'support' : 'deep'}
-					shape="pill"
-					icon={allAccepted ? Check : CalendarCheck2}
-					onclick={acceptAll}
-				>
-					{allAccepted ? 'Semua masuk Focus Room' : 'Terima semua ke Focus Room'}
-				</Button>
-				<span class="text-xs text-ink-3">Otomatis masuk ke daftar tugas Focus Room</span>
-			</div>
-		</div>
-
-		<ul use:revealGroup={{ gap: 0.07 }} class="flex flex-col gap-3">
-			{#each schedule as slot (slot.time)}
-				{@const accepted = acceptedTimes.includes(slot.time)}
-				<li
-					data-item
-					class="grid grid-cols-1 items-center gap-3 rounded-xl border border-border border-l-4 bg-canvas p-4 transition-colors duration-[var(--dur-state)] hover:border-border-strong md:grid-cols-12 {rowAccent(
-						slot.type
-					)}"
-				>
-					<div class="font-metric text-sm font-semibold {slot.type === 'jeda' ? 'text-amber-ink' : 'text-heading'} md:col-span-2">
-						{slot.time}
-					</div>
-
-					<div class="md:col-span-3">
-						<Pill tone={pillTone(slot.type)}>{badgeLabel(slot.type)}</Pill>
-					</div>
-
-					<div class="space-y-0.5 md:col-span-5">
-						<p class="text-sm font-semibold text-heading">{slot.title}</p>
-						<p class="text-xs leading-relaxed text-ink-2">{slot.note}</p>
-					</div>
-
-					<div class="flex items-center md:col-span-2 md:justify-end">
-						<button
-							type="button"
-							onclick={() => toggleSlot(slot.time)}
-							class="press inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors duration-[var(--dur-state)] {accepted
-								? 'border-teal/40 bg-teal-subtle text-teal'
-								: 'border-border bg-surface text-ink-2 hover:border-border-strong hover:text-heading'}"
+			<ul use:revealGroup={{ gap: 0.07 }} class="flex flex-col gap-3">
+				{#each schedule as slot (slot.time + slot.title)}
+					{@const accepted = acceptedTimes.includes(slot.time)}
+					<li
+						data-item
+						class="grid grid-cols-1 items-center gap-3 rounded-xl border border-border border-l-4 bg-canvas p-4 transition-colors duration-[var(--dur-state)] hover:border-border-strong md:grid-cols-12 {rowAccent(
+							slot.difficulty
+						)}"
+					>
+						<div
+							class="font-metric text-sm font-semibold {slot.difficulty === 'jeda'
+								? 'text-amber-ink'
+								: 'text-heading'} md:col-span-2"
 						>
-							{#if accepted}
-								<Check class="size-3.5" aria-hidden="true" />
-								<span>Terjadwal</span>
-							{:else}
-								<span>Pakai slot</span>
-							{/if}
-						</button>
-					</div>
-				</li>
-			{/each}
-		</ul>
+							{slot.time}
+						</div>
+
+						<div class="md:col-span-3">
+							<Pill tone={pillTone(slot.difficulty)}>{badgeLabel(slot.difficulty)}</Pill>
+						</div>
+
+						<div class="space-y-0.5 md:col-span-5">
+							<p class="text-sm font-semibold text-heading">{slot.title}</p>
+							<p class="text-xs leading-relaxed text-ink-2">{slot.note}</p>
+						</div>
+
+						<div class="flex items-center md:col-span-2 md:justify-end">
+							<button
+								type="button"
+								onclick={() => toggleSlot(slot.time)}
+								class="press inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors duration-[var(--dur-state)] {accepted
+									? 'border-teal/40 bg-teal-subtle text-teal'
+									: 'border-border bg-surface text-ink-2 hover:border-border-strong hover:text-heading'}"
+							>
+								{#if accepted}
+									<Check class="size-3.5" aria-hidden="true" />
+									<span>Terjadwal</span>
+								{:else}
+									<span>Pakai slot</span>
+								{/if}
+							</button>
+						</div>
+					</li>
+				{/each}
+			</ul>
 		</Card>
 	</div>
 </div>

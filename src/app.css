@@ -80,6 +80,12 @@ body {
 	line-height: 23px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+	html {
+		scroll-behavior: smooth;
+	}
+}
+
 .font-metric {
 	font-family: var(--font-mono);
 	font-variant-numeric: tabular-nums;
@@ -88,6 +94,36 @@ body {
 :focus-visible {
 	outline: 2px solid var(--ocean);
 	outline-offset: 2px;
+}
+
+@layer components {
+	.glass {
+		background-color: var(--glass-bg);
+		border-color: var(--glass-border);
+		box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-soft);
+		-webkit-backdrop-filter: blur(16px) saturate(155%);
+		backdrop-filter: blur(16px) saturate(155%);
+	}
+
+	.glass-strong {
+		background-color: var(--glass-bg-strong);
+	}
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+	.glass,
+	.glass-strong {
+		background-color: var(--surface);
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.glass,
+	.glass-strong {
+		background-color: var(--surface);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
 }
 
 /* ---------- Gerak menenangkan (hanya saat pengguna tidak meminta reduced motion) ---------- */

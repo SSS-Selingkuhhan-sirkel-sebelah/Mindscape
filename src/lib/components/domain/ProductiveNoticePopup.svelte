@@ -9,10 +9,17 @@
 
 	onMount(() => {
 		if (productiveTime.noticeDismissed) return;
-		const id = setTimeout(() => {
+		const showId = setTimeout(() => {
 			visible = true;
 		}, 180);
-		return () => clearTimeout(id);
+		const hideId = setTimeout(() => {
+			visible = false;
+			productiveTime.dismissNotice();
+		}, 5500);
+		return () => {
+			clearTimeout(showId);
+			clearTimeout(hideId);
+		};
 	});
 
 	function closePopup() {
@@ -26,9 +33,9 @@
 		role="status"
 		aria-live="polite"
 		aria-label="Pemberitahuan penghitung Jam Produktif aktif"
-		in:fly={{ y: -24, x: 18, duration: 420, easing: cubicOut }}
+		in:fly={{ y: 24, x: 18, duration: 420, easing: cubicOut }}
 		out:fade={{ duration: 180 }}
-		class="notice-popup fixed top-16 right-3 z-50 w-[min(calc(100vw-1.5rem),370px)] overflow-hidden rounded-2xl border border-amber/60 bg-surface/95 shadow-deep backdrop-blur-md sm:top-5 sm:right-6 print:hidden"
+		class="notice-popup fixed right-3 bottom-20 z-50 w-[min(calc(100vw-1.5rem),340px)] overflow-hidden rounded-2xl border border-amber/55 bg-surface shadow-deep sm:right-6 sm:bottom-6 print:hidden"
 	>
 		<!-- Garis aksen atas berkilau agar langsung menarik perhatian mata -->
 		<div class="notice-shimmer h-1 w-full" aria-hidden="true"></div>
@@ -80,7 +87,7 @@
 
 			<!-- Baris live timer berjalan + aksi cepat -->
 			<div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-canvas/85 px-3 py-2">
-				<div class="flex items-center gap-2">
+				<div class="flex items-center gap-2 whitespace-nowrap">
 					<Clock class="size-3.5 shrink-0 text-teal" aria-hidden="true" />
 					<span class="font-metric text-sm font-semibold text-heading">{productiveTime.todayTimerDisplay}</span>
 					<span class="font-metric text-[11px] text-ink-3">· Sesi {productiveTime.todaySessions}</span>

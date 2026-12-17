@@ -25,6 +25,7 @@
 	import {
 		fetchActivityTags,
 		fetchCheckins,
+		recomputeInsights,
 		upsertCheckin,
 		type ActivityTagItem,
 		type ApiCheckinItem
@@ -39,7 +40,9 @@
 	import { consent } from '#lib/stores/consent.svelte.js';
 	import { checkin } from '#lib/stores/checkin.svelte.js';
 	import { safetyStore } from '#lib/stores/safety.svelte.js';
+	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { evaluateCheckinPoints, tierLabel } from '#lib/utils/pointSystem.js';
 	import { formatNumber } from '#lib/utils/format.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 	import { reveal } from '#lib/utils/reveal.js';
@@ -511,6 +514,23 @@
 		return { valid: true, hours, label };
 	});
 
+	const checkinPointPreview = $derived(
+		evaluateCheckinPoints({
+			filled: true,
+			mood: mood || 3,
+			energy,
+			subjectiveStress,
+			sleepHours: sleepCalc.valid ? sleepCalc.hours : 7.0,
+			tags: selectedTags
+		})
+	);
+	const previewStressIdx = $derived(
+		Math.round((checkinPointPreview.stressPoints / checkinPointPreview.maxPoints) * 100)
+	);
+	const previewFocusIdx = $derived(
+		Math.round((checkinPointPreview.focusPoints / checkinPointPreview.maxPoints) * 100)
+	);
+
 	let enablingCheckinConsent = $state(false);
 	async function handleEnableCheckinConsent() {
 		if (enablingCheckinConsent) return;
@@ -590,7 +610,7 @@
 					return;
 				}
 
-				const savedDay = mapApiCheckinToDay({
+				const normalizedSaved: ApiCheckinItem = {
 					...res.checkin,
 					checkin_date: res.checkin.checkin_date || serverTodayIso,
 					mood: res.checkin.mood ?? mood,
@@ -598,7 +618,13 @@
 					stress_self: res.checkin.stress_self ?? subjectiveStress,
 					sleep_hours: res.checkin.sleep_hours ?? sleepCalc.hours,
 					tags: Array.isArray(res.checkin.tags) ? res.checkin.tags : selectedTagCodes
-				});
+				};
+				workspace.upsertLocalCheckin(normalizedSaved);
+				void recomputeInsights()
+					.then(() => (auth.user ? workspace.loadCore(auth.user.id, true) : undefined))
+					.catch(() => undefined);
+
+				const savedDay = mapApiCheckinToDay(normalizedSaved);
 
 				// Perbarui riwayat 7 hari secara langsung lalu sinkronkan dari server
 				const existing = serverHistory ?? [];
@@ -1037,6 +1063,18 @@
 						</button>
 					{/each}
 				</div>
+
+				<div
+					class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-2.5 text-[11px]"
+				>
+					<span class="text-ink-2">
+						{checkinPointPreview.stressSelfRule.statement}
+					</span>
+					<span class="font-metric font-semibold {stressTone.text}">
+						Poin Stres +{checkinPointPreview.stressSelfRule.stressPoints}/12 · Ketenangan +{checkinPointPreview
+							.stressSelfRule.focusPoints}/12
+					</span>
+				</div>
 			</div>
 		</div>
 
@@ -1085,6 +1123,34 @@
 				</button>
 			</div>
 		{/if}
+
+		<!-- 4c. Ringkasan Poin Check-in (Maks 35 pt → langsung masuk ke Indeks hari ini) -->
+		<div
+			class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal/30 bg-teal-subtle/50 px-4 py-3 text-xs"
+		>
+			<div class="space-y-0.5">
+				<p class="font-semibold text-heading">
+					Poin Check-in:
+					<span class="font-metric text-teal">
+						{checkinPointPreview.earnedPoints}/{checkinPointPreview.maxPoints} pt
+					</span>
+					<span class="font-metric ml-1 text-[11px] font-medium text-ink-2">
+						({tierLabel(checkinPointPreview.tier)})
+					</span>
+				</p>
+				<p class="text-[11px] text-ink-2">
+					Langsung masuk ke Indeks Stres &amp; Fokus hari ini walau baru mengisi menu Check-in.
+				</p>
+			</div>
+			<div class="font-metric flex flex-wrap items-center gap-2 text-[11px]">
+				<span class="rounded-full border border-border bg-surface px-2.5 py-1 text-amber-ink">
+					Stres {previewStressIdx}/100
+				</span>
+				<span class="rounded-full border border-border bg-surface px-2.5 py-1 text-ocean">
+					Fokus {previewFocusIdx}/100
+				</span>
+			</div>
+		</div>
 
 		<!-- 5. Footer kartu + tombol pill deep -->
 		<footer
@@ -1384,6 +1450,14 @@
 
 					<!-- Panel inspeksi hari terpilih -->
 					{#if inspectedDay}
+						{@const dayPts = evaluateCheckinPoints({
+							filled: true,
+							mood: inspectedDay.mood,
+							energy: inspectedDay.energy,
+							subjectiveStress: inspectedDay.subjectiveStress,
+							sleepHours: inspectedDay.sleepHours,
+							tags: inspectedDay.tags
+						})}
 						<div
 							class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-subtle/60 px-3 py-2 text-[11px]"
 						>
@@ -1393,6 +1467,11 @@
 									{#if safeInspectedIdx === displayHistory.length - 1 && inspectedDay.date === (auth.isAuthenticated ? serverTodayIso : DEMO_TODAY)}
 										<span class="text-ocean">(Hari ini)</span>
 									{/if}
+								</span>
+								<span
+									class="font-metric rounded-full border border-teal/35 bg-teal-subtle px-2 py-0.5 text-[10px] font-semibold text-teal"
+								>
+									{dayPts.earnedPoints}/{dayPts.maxPoints} pt
 								</span>
 								<span class="text-ink-3">·</span>
 								<span class="font-metric text-ink-2">

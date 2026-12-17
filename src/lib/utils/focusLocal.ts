@@ -4,6 +4,17 @@ const TASKS_PREFIX = 'mindscape.focus.tasks.v1';
 const NOTES_PREFIX = 'mindscape.focus.notes.v1';
 const SCHEDULE_PREFIX = 'mindscape.focus.schedule.v1';
 const STEPS_PREFIX = 'mindscape.focus.steps.v1';
+const SIGNALS_PREFIX = 'mindscape.focus.signals.v1';
+
+export interface FocusWindowSignalSummary {
+	sentWindowCount: number;
+	tabLeaveCount: number;
+	idleRatio: number;
+	errorRate: number;
+	typingWpm: number;
+	activeSecondsInFocus: number;
+	updatedAt: string;
+}
 
 function isBrowser(): boolean {
 	return typeof window !== 'undefined';
@@ -34,6 +45,10 @@ function scheduleKey(userId: string | null, date = localDateKey()): string {
 
 function stepsKey(userId: string | null, date = localDateKey()): string {
 	return `${STEPS_PREFIX}:${scope(userId)}:${date}`;
+}
+
+function signalsKey(userId: string | null, date = localDateKey()): string {
+	return `${SIGNALS_PREFIX}:${scope(userId)}:${date}`;
 }
 
 export function readFocusTasks(userId: string | null): FocusTask[] | null {
@@ -134,6 +149,43 @@ function clearPrefix(prefix: string, userId: string | null): void {
 	}
 }
 
+export function readFocusSignals(
+	userId: string | null,
+	date = localDateKey()
+): FocusWindowSignalSummary | null {
+	if (!isBrowser()) return null;
+	try {
+		const raw = localStorage.getItem(signalsKey(userId, date));
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as Partial<FocusWindowSignalSummary>;
+		if (!parsed || typeof parsed !== 'object') return null;
+		return {
+			sentWindowCount: Number(parsed.sentWindowCount) || 0,
+			tabLeaveCount: Number(parsed.tabLeaveCount) || 0,
+			idleRatio: Number(parsed.idleRatio) || 0,
+			errorRate: Number(parsed.errorRate) || 0,
+			typingWpm: Number(parsed.typingWpm) || 0,
+			activeSecondsInFocus: Number(parsed.activeSecondsInFocus) || 0,
+			updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : ''
+		};
+	} catch {
+		return null;
+	}
+}
+
+export function writeFocusSignals(
+	userId: string | null,
+	summary: FocusWindowSignalSummary,
+	date = localDateKey()
+): void {
+	if (!isBrowser()) return;
+	try {
+		localStorage.setItem(signalsKey(userId, date), JSON.stringify(summary));
+	} catch {
+		// Abaikan.
+	}
+}
+
 export function clearFocusLocal(userId: string | null): void {
 	if (!isBrowser()) return;
 	try {
@@ -141,6 +193,7 @@ export function clearFocusLocal(userId: string | null): void {
 		clearPrefix(NOTES_PREFIX, userId);
 		clearPrefix(SCHEDULE_PREFIX, userId);
 		clearPrefix(STEPS_PREFIX, userId);
+		clearPrefix(SIGNALS_PREFIX, userId);
 	} catch {
 		// Abaikan.
 	}

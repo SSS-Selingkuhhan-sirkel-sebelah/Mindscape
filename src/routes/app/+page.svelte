@@ -20,7 +20,6 @@
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import WaveArt from '#lib/components/domain/WaveArt.svelte';
-	import BaselineLearningCard from '#lib/components/domain/BaselineLearningCard.svelte';
 	import TrendChart from '#lib/components/domain/TrendChart.svelte';
 	import MicroBreakCard from '#lib/components/domain/MicroBreakCard.svelte';
 	import ProductiveNoticePopup from '#lib/components/domain/ProductiveNoticePopup.svelte';
@@ -46,6 +45,14 @@
 	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import type { DailyMetric } from '#lib/types/domain.js';
+	import {
+		localDateKey,
+		readCompletedSteps,
+		readFocusSchedule,
+		readFocusSignals,
+		readFocusTasks
+	} from '#lib/utils/focusLocal.js';
+	import { buildPointTrendSeries, computeDailyPointSummary } from '#lib/utils/pointSystem.js';
 	import { formatNumber, formatSigma } from '#lib/utils/format.js';
 	import { revealGroup } from '#lib/utils/reveal.js';
 
@@ -287,7 +294,10 @@
 		void (async () => {
 			await auth.hydrate();
 			if (auth.isAuthenticated && auth.user) {
-				await workspace.loadCore(auth.user.id);
+				await Promise.allSettled([
+					workspace.loadCore(auth.user.id),
+					productiveTime.refreshRemoteSummary(7)
+				]);
 			}
 		})();
 	});
@@ -311,18 +321,14 @@
 			!consentRequiredSignal
 		)
 	);
-	const isPersonalCollecting = $derived(
-		Boolean(isPersonalMode && !hasLiveSummary && !isAwaitingLiveSync && !consentRequiredSignal)
-	);
 
 	const isLoading = $derived(qaState === 'loading');
 	const isError = $derived(
 		qaState === 'error' ||
 			(isLive && Boolean(remoteError) && !dashboardData && !consentRequiredSignal)
 	);
-	// Jangan hapus seluruh kartu dashboard untuk akun baru; tampilkan kondisi pribadi yang rapi di dalam kartu.
+	// Jangan hapus seluruh kartu dashboard untuk akun baru; tampilkan kondisi pribadi mulai hari pertama.
 	const isEmpty = $derived(qaState === 'empty' || (isGuestMode && baselineStatus.dataCleared));
-	const isLearning = $derived(qaState === 'learning' || (isGuestMode && baselineStatus.isLearning));
 	const isFallback = $derived(qaState === 'fallback');
 
 	const todayLocalIso = (() => {
@@ -332,6 +338,110 @@
 		const day = String(d.getDate()).padStart(2, '0');
 		return `${y}-${m}-${day}`;
 	})();
+	const effectiveTodayIso = $derived(
+		isPersonalMode || isDemoMode ? dashboardData?.date || todayLocalIso : DEMO_TODAY
+	);
+
+	// Data menu playground milik user hari ini (sinkron dari API tabel user + penyimpanan lokal per identitas)
+	const todayServerCheckin = $derived(
+		workspace.checkins.find((c) => c.checkin_date === effectiveTodayIso) ?? null
+	);
+	const liveSummary = $derived(hasLiveSummary ? (dashboardData?.summary ?? null) : null);
+
+	const todayTasks = $derived.by(() => {
+		if (workspace.focusTasksToday.length > 0) return workspace.focusTasksToday;
+		if (isPersonalMode || isDemoMode) {
+			return readFocusTasks(auth.user?.id ?? null) ?? [];
+		}
+		return [];
+	});
+	const todayFocusSignals = $derived(readFocusSignals(auth.user?.id ?? null, localDateKey()));
+	const todayCompletedSteps = $derived(readCompletedSteps(auth.user?.id ?? null));
+	const todayScheduledSlots = $derived(readFocusSchedule(auth.user?.id ?? null));
+
+	const pointSummary = $derived.by(() => {
+		const hasCheckinInput =
+			isPersonalMode || isDemoMode
+				? Boolean(todayServerCheckin || (liveSummary && liveSummary.mood_avg != null))
+				: !checkin.cleared && checkin.savedCountToday > 0;
+
+		const checkinInput = hasCheckinInput
+			? todayServerCheckin
+				? {
+						filled: true,
+						mood: todayServerCheckin.mood,
+						energy: todayServerCheckin.energy ?? 3,
+						subjectiveStress: todayServerCheckin.stress_self ?? 3,
+						sleepHours: todayServerCheckin.sleep_hours ?? 7.0,
+						tags: todayServerCheckin.tags ?? []
+					}
+				: isPersonalMode || isDemoMode
+					? {
+							filled: true,
+							mood: liveSummary?.mood_avg ?? 3,
+							energy: 3,
+							subjectiveStress: 3,
+							sleepHours: liveSummary?.sleep_hours ?? 7.0,
+							tags: []
+						}
+					: {
+							filled: true,
+							mood: checkin.today.mood,
+							energy: checkin.today.energy,
+							subjectiveStress: checkin.today.subjectiveStress,
+							sleepHours: checkin.today.sleepHours,
+							tags: checkin.today.tags
+						}
+			: { filled: false };
+
+		const remoteDoneQuests = (questsData?.quests ?? []).filter((q) => q.status === 'done').length;
+		const remoteStartedQuests = (questsData?.quests ?? []).filter(
+			(q) => q.status === 'started'
+		).length;
+		const completedRecoveryCount = Math.max(remoteDoneQuests, todayCompletedSteps.length);
+
+		const activeSecondsToday = Math.max(
+			productiveTime.remoteToday?.active_seconds ?? 0,
+			productiveTime.todayActiveSeconds
+		);
+		const tabSwitchesToday = Math.max(
+			productiveTime.remoteToday?.tab_switch_count ?? 0,
+			productiveTime.todayTabSwitches
+		);
+
+		return computeDailyPointSummary({
+			checkin: checkinInput,
+			focusRoom: {
+				tasksCount: todayTasks.length,
+				doneTasksCount: todayTasks.filter((t) => t.done).length,
+				completedSessions: productiveTime.todayCompletedSessions,
+				focusWindowCount: todayFocusSignals?.sentWindowCount ?? 0,
+				activeSecondsInFocus: todayFocusSignals?.activeSecondsInFocus ?? 0,
+				tabLeaveCount: todayFocusSignals?.tabLeaveCount ?? tabSwitchesToday,
+				idleRatio: todayFocusSignals?.idleRatio ?? 0,
+				errorRate: todayFocusSignals?.errorRate ?? 0
+			},
+			recovery: {
+				completedCount: completedRecoveryCount,
+				startedCount: remoteStartedQuests
+			},
+			rhythm: {
+				activeSeconds: activeSecondsToday,
+				tabSwitches: tabSwitchesToday,
+				acceptedSlotsCount: todayScheduledSlots.length
+			}
+		});
+	});
+
+	const isPersonalCollecting = $derived(
+		Boolean(
+			isPersonalMode &&
+			!pointSummary.hasAnyInput &&
+			!hasLiveSummary &&
+			!isAwaitingLiveSync &&
+			!consentRequiredSignal
+		)
+	);
 
 	const displayName = $derived(
 		isPersonalMode || isDemoMode
@@ -340,77 +450,115 @@
 	);
 	const formattedDate = $derived(
 		isPersonalMode || isDemoMode
-			? formatIndonesianDate(dashboardData?.date || todayLocalIso)
+			? formatIndonesianDate(effectiveTodayIso)
 			: formatIndonesianDate(DEMO_TODAY)
 	);
 	const todaySleep = $derived<number | null>(
-		hasLiveSummary
-			? (dashboardData?.summary?.sleep_hours ?? null)
-			: isPersonalMode || isDemoMode
-				? null
-				: checkin.today.sleepHours
+		todayServerCheckin?.sleep_hours != null
+			? Number(todayServerCheckin.sleep_hours)
+			: hasLiveSummary && dashboardData?.summary?.sleep_hours != null
+				? dashboardData.summary.sleep_hours
+				: isPersonalMode || isDemoMode
+					? null
+					: checkin.today.sleepHours
 	);
-	const learningDays = $derived(
-		qaState === 'learning'
-			? 3
-			: isPersonalMode || isDemoMode
-				? (dashboardData?.data_days ?? 0)
-				: baselineStatus.activeDays
+<<<<<<< HEAD
+=======
+	const weeklyBreaks = $derived(
+		isPersonalMode || isDemoMode
+			? Math.max(weeklyData?.questCompleted ?? 0, todayCompletedSteps.length)
+			: MICRO_BREAKS.length
 	);
+>>>>>>> 55c6153 (perubahan)
 
-	// Hero metrics (terpisah tegas: Akun Pribadi vs Akun Demo vs Tamu)
-	const liveSummary = $derived(hasLiveSummary ? (dashboardData?.summary ?? null) : null);
+	// Hero metrics: di akun pribadi langsung memakai Point Primary jika minimal 1 menu sudah terisi
 	const stressScore = $derived<number | null>(
-		liveSummary && liveSummary.stress_score !== null
-			? Math.round(liveSummary.stress_score)
-			: isGuestMode
-				? TODAY_SUMMARY.stress.score
-				: null
+		isPersonalMode
+			? pointSummary.hasAnyInput
+				? pointSummary.stressIndex
+				: liveSummary && liveSummary.stress_score !== null
+					? Math.round(liveSummary.stress_score)
+					: null
+			: liveSummary && liveSummary.stress_score !== null
+				? Math.round(liveSummary.stress_score)
+				: pointSummary.hasAnyInput
+					? pointSummary.stressIndex
+					: isGuestMode
+						? TODAY_SUMMARY.stress.score
+						: null
 	);
 	const focusScore = $derived<number | null>(
-		liveSummary && liveSummary.focus_score !== null
-			? Math.round(liveSummary.focus_score)
-			: isGuestMode
-				? TODAY_SUMMARY.focus.score
-				: null
+		isPersonalMode
+			? pointSummary.hasAnyInput
+				? pointSummary.focusIndex
+				: liveSummary && liveSummary.focus_score !== null
+					? Math.round(liveSummary.focus_score)
+					: null
+			: liveSummary && liveSummary.focus_score !== null
+				? Math.round(liveSummary.focus_score)
+				: pointSummary.hasAnyInput
+					? pointSummary.focusIndex
+					: isGuestMode
+						? TODAY_SUMMARY.focus.score
+						: null
 	);
 	const stressSigma = $derived<number | null>(
 		liveSummary ? liveSummary.deviation_sigma : isGuestMode ? TODAY_SUMMARY.stress.sigma : null
 	);
 	const activeDaysCount = $derived(
-		isPersonalMode || isDemoMode
-			? (liveSummary?.data_days ?? dashboardData?.data_days ?? (isDemoMode ? 30 : 0))
-			: TODAY_SUMMARY.activeDays
+		isPersonalMode
+			? Math.max(
+					liveSummary?.data_days ?? dashboardData?.data_days ?? 0,
+					workspace.checkins.length,
+					pointSummary.hasAnyInput ? 1 : 0
+				)
+			: isDemoMode
+				? (liveSummary?.data_days ?? dashboardData?.data_days ?? 30)
+				: TODAY_SUMMARY.activeDays
 	);
 	const confidenceRaw = $derived(
-		liveSummary?.confidence ?? (isPersonalMode ? 'awal' : TODAY_SUMMARY.confidence)
+		liveSummary?.confidence ??
+			(isPersonalMode ? (pointSummary.hasAnyInput ? 'aktif' : 'awal') : TODAY_SUMMARY.confidence)
 	);
 	const confidenceLabel = $derived(confidenceRaw.charAt(0).toUpperCase() + confidenceRaw.slice(1));
 
 	const heroTone = $derived<'amber' | 'teal'>(
-		hasLiveSummary && dashboardData?.insight
-			? dashboardData.insight.tone === 'perhatian'
+		isPersonalMode && pointSummary.hasAnyInput
+			? (stressScore ?? 0) >= 65
 				? 'amber'
 				: 'teal'
-			: isPersonalMode || isAwaitingLiveSync
-				? 'teal'
-				: TODAY_SUMMARY.stress.status === 'waspada'
+			: hasLiveSummary && dashboardData?.insight
+				? dashboardData.insight.tone === 'perhatian'
 					? 'amber'
 					: 'teal'
+				: isPersonalMode || isAwaitingLiveSync
+					? 'teal'
+					: TODAY_SUMMARY.stress.status === 'waspada'
+						? 'amber'
+						: 'teal'
 	);
 	const heroEyebrow = $derived.by(() => {
+		if (isPersonalMode) {
+			if (pointSummary.hasAnyInput) {
+				return (stressScore ?? 0) >= 65 ? 'Perlu Jeda Ringan' : 'Ritme Terjaga';
+			}
+			return 'Akun Pribadi · Hari ke-1';
+		}
 		if (hasLiveSummary && dashboardData?.insight) {
 			if (dashboardData.insight.tone === 'perhatian') return 'Perlu Jeda Ringan';
 			if (dashboardData.insight.tone === 'tenang') return 'Ritme Terjaga';
 			return 'Ritme Stabil';
 		}
-		if (isPersonalMode) return 'Akun Pribadi · Menunggu Data';
 		if (isDemoMode) return 'Mode Demo · Memuat Data';
 		return TODAY_SUMMARY.stress.status === 'waspada' ? 'Perlu Jeda Ringan' : 'Ritme Terjaga';
 	});
 	const sigmaCaption = $derived.by(() => {
-		if (stressSigma === null)
-			return isPersonalMode ? 'baseline sedang dibangun' : 'memuat baseline';
+		if (isPersonalMode && pointSummary.hasAnyInput) {
+			return `${pointSummary.filledEarnedPoints}/${pointSummary.filledMaxPoints} pt · ${pointSummary.filledMenuCount} menu terisi`;
+		}
+		if (stressSigma === null) {
+			return isPersonalMode ? 'isi 1 menu untuk hitung indeks' : 'memuat ringkasan';
+		}
 		if (stressSigma >= 1.5) return 'di atas biasanya';
 		if (stressSigma >= 0.5) return 'sedikit di atas biasanya';
 		if (stressSigma <= -0.5) return 'lebih tenang dari biasanya';
@@ -467,7 +615,7 @@
 		Math.min(95, Math.round((TODAY_SUMMARY.windowSignals.baselineTabLeave / tabMaxScale) * 100))
 	);
 
-	// Tren 14 hari (live API vs demo store)
+	// Tren 14 hari (live API + check-ins + Point Primary hari ini dari hari pertama)
 	const trendBaseline = $derived.by(() => {
 		if (!isLive || !dashboardData) return TODAY_SUMMARY.stress.baseline;
 		const stressFactor = (
@@ -491,51 +639,77 @@
 	});
 
 	const trendChartData = $derived.by<DailyMetric[]>(() => {
-		if (isLive && dashboardData && dashboardData.trend.length > 0) {
-			const scoredPoints = dashboardData.trend.filter(
-				(pt) => pt.stress_score !== null || pt.focus_score !== null
-			);
-			return scoredPoints.map((pt, i, arr) => {
-				const stressVal = pt.stress_score !== null ? Math.round(pt.stress_score) : 0;
-				const focusVal = pt.focus_score !== null ? Math.round(pt.focus_score) : 0;
-				return {
-					date: pt.date,
-					label: formatShortDate(pt.date),
-					stress: stressVal,
-					baselineStress: trendBaseline,
-					focus: focusVal,
-					sleepHours: i === arr.length - 1 ? (todaySleep ?? 7.0) : TODAY_SUMMARY.sleep.baseline,
-					screenTimeHours: 0,
-					tabLeaves: 0,
-					mood: liveSummary?.mood_avg ? Math.round(liveSummary.mood_avg) : 3,
-					energy: 3,
-					subjectiveStress: 3,
-					tags: pt.conditions ?? [],
-					isEpisode: (pt.deviation_sigma ?? 0) >= 1.5 || stressVal >= 68
-				};
+		if (isPersonalMode) {
+			return buildPointTrendSeries({
+				todayIso: effectiveTodayIso,
+				apiTrend: dashboardData?.trend ?? [],
+				checkins: workspace.checkins,
+				productiveDays: productiveTime.daysMap,
+				todaySummary: pointSummary.hasAnyInput ? pointSummary : null,
+				todayCheckin: todayServerCheckin
+					? {
+							sleepHours: todayServerCheckin.sleep_hours ?? undefined,
+							mood: todayServerCheckin.mood,
+							energy: todayServerCheckin.energy ?? undefined,
+							subjectiveStress: todayServerCheckin.stress_self ?? undefined,
+							tags: todayServerCheckin.tags
+						}
+					: null,
+				baselineStress: trendBaseline,
+				maxDays: 14
 			});
 		}
-		// Akun pribadi (bukan demo) tanpa riwayat jangan pernah menampilkan data palsu Rani.
-		if (isPersonalMode || isDemoMode) return [];
+		if (isDemoMode && dashboardData && dashboardData.trend.length > 0) {
+			return buildPointTrendSeries({
+				todayIso: effectiveTodayIso,
+				apiTrend: dashboardData.trend,
+				checkins: workspace.checkins,
+				productiveDays: productiveTime.daysMap,
+				baselineStress: trendBaseline,
+				maxDays: 14
+			});
+		}
+		if (isDemoMode) return [];
 		return checkin.last14Days;
 	});
 
-	// Focus DNA mini card (terpisah: Akun Pribadi vs Akun Demo vs Tamu)
+	// Focus DNA mini card (akun pribadi memakai data ritme & jam aktif user sendiri sejak hari ke-1)
 	const focusDnaReady = $derived(Boolean(isLive && focusDnaData?.status === 'siap'));
-	const isFocusPreview = $derived(Boolean((isPersonalMode || isDemoMode) && !focusDnaReady));
+	const userLiveGoldenWindow = $derived.by(() => {
+		const remoteWin = productiveTime.remoteRhythm?.productive_window?.label;
+		if (remoteWin) return remoteWin;
+		const activeHours = productiveTime.todayHourlyBlocks
+			.filter((b) => (b.activeSeconds ?? 0) > 0 || (b.completedSessions ?? 0) > 0)
+			.sort((a, b) => b.score - a.score)
+			.slice(0, 2)
+			.map((b) => b.hour);
+		return formatHourWindow(activeHours);
+	});
+	const userLiveSlumpWindow = $derived.by(() => {
+		const remoteDist = productiveTime.remoteRhythm?.distraction_window?.label;
+		if (remoteDist) return remoteDist;
+		const slumpHours = productiveTime.todayHourlyBlocks
+			.filter((b) => b.zone === 'lesu')
+			.map((b) => b.hour);
+		return formatHourWindow(slumpHours);
+	});
 	const goldenWindowDisplay = $derived(
 		focusDnaReady && focusDnaData
-			? (formatHourWindow(focusDnaData.golden_hours) ?? TODAY_SUMMARY.goldenWindow)
-			: isGuestMode || isFocusPreview
-				? TODAY_SUMMARY.goldenWindow
-				: '—'
+			? (formatHourWindow(focusDnaData.golden_hours) ??
+					userLiveGoldenWindow ??
+					TODAY_SUMMARY.goldenWindow)
+			: isPersonalMode
+				? (userLiveGoldenWindow ?? '—')
+				: TODAY_SUMMARY.goldenWindow
 	);
 	const slumpWindowDisplay = $derived(
 		focusDnaReady && focusDnaData
-			? (formatHourWindow(focusDnaData.sluggish_hours) ?? TODAY_SUMMARY.slumpWindow)
-			: isGuestMode || isFocusPreview
-				? TODAY_SUMMARY.slumpWindow
-				: 'Menunggu 5 hari'
+			? (formatHourWindow(focusDnaData.sluggish_hours) ??
+					userLiveSlumpWindow ??
+					TODAY_SUMMARY.slumpWindow)
+			: isPersonalMode
+				? (userLiveSlumpWindow ?? 'Belum terdeteksi')
+				: TODAY_SUMMARY.slumpWindow
 	);
 	const goldenBar = $derived(
 		goldenWindowDisplay !== '—'
@@ -666,17 +840,15 @@
 			</Button>
 		</div>
 	{:else if isPersonalCollecting}
-		<!-- Strip ringkas khusus Akun Pribadi (bukan demo) yang sedang membangun baseline -->
+		<!-- Strip ajakan pengisian menu pertama hari ini (tanpa menahan 7 hari) -->
 		<div
 			role="status"
 			class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ocean/30 bg-subtle/80 px-4 py-3 print:hidden"
 		>
 			<p class="text-xs leading-relaxed text-ink-2 sm:text-[13px]">
-				<strong class="font-semibold text-heading">
-					Akun pribadi · Baseline sedang dibangun ({learningDays}/7 hari aktif).
-				</strong>
-				Data demo tidak dicampur ke akunmu — mulai check-in atau Focus Room agar metrik pribadimu terisi
-				otomatis.
+				<strong class="font-semibold text-heading"> Belum ada input menu hari ini. </strong>
+				Isi salah satu menu (Check-in 30 detik, Focus Room, atau Langkah Ringan) — poin, indeks, dan grafik
+				trenmu langsung muncul mulai hari ini.
 			</p>
 			<Button href="/app/checkin" variant="deep" shape="pill" size="md" class="px-4 text-xs">
 				Isi Check-in Hari Ini
@@ -747,404 +919,523 @@
 			</EmptyState>
 		</Card>
 	{:else}
-		{#if isLearning}
-			<BaselineLearningCard currentDays={learningDays} />
-		{:else}
-			<!-- 2. Hero DeepPanel Insight Card -->
-			<DeepPanel
-				as="section"
-				aria-label="Insight utama"
-				class="anim-fade-up flex flex-col gap-5 p-5 sm:gap-6 sm:p-8 print:break-inside-avoid"
+		<!-- 2. Hero DeepPanel Insight Card -->
+		<DeepPanel
+			as="section"
+			aria-label="Insight utama"
+			class="anim-fade-up flex flex-col gap-5 p-5 sm:gap-6 sm:p-8 print:break-inside-avoid"
+		>
+			<WaveArt variant="strip" marker={{ x: 760, y: 74 }} class="opacity-85" />
+
+			<!-- Baris Metadata Atas -->
+			<div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
+				<Eyebrow onDeep tone={heroTone} class="tracking-normal [text-transform:none]">
+					{heroEyebrow}
+				</Eyebrow>
+				<Eyebrow onDeep tone="teal" class="tracking-normal [text-transform:none]">
+					{#if isPersonalMode && pointSummary.hasAnyInput}
+						Poin Utama: {pointSummary.filledEarnedPoints}/{pointSummary.filledMaxPoints} pt · {pointSummary.filledMenuCount}/{pointSummary.totalMenuCount}
+						Menu
+					{:else if isPersonalMode}
+						Hari ke-{Math.max(1, activeDaysCount)} · Sistem Poin Utama
+					{:else}
+						Keyakinan: {confidenceLabel} · {activeDaysCount} Hari
+					{/if}
+				</Eyebrow>
+			</div>
+
+			<!-- Split 2 Kolom (65% Kiri / 35% Kanan) -->
+			<div
+				class="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-[65fr_35fr] lg:gap-8"
 			>
-				<WaveArt variant="strip" marker={{ x: 760, y: 74 }} class="opacity-85" />
-
-				<!-- Baris Metadata Atas -->
-				<div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
-					<Eyebrow onDeep tone={heroTone} class="tracking-normal [text-transform:none]">
-						{heroEyebrow}
-					</Eyebrow>
-					<Eyebrow onDeep tone="teal" class="tracking-normal [text-transform:none]">
-						{#if isPersonalMode && !hasLiveSummary}
-							Baseline Pribadi · {learningDays}/7 Hari
-						{:else}
-							Keyakinan: {confidenceLabel} · {activeDaysCount} Hari
-						{/if}
-					</Eyebrow>
-				</div>
-
-				<!-- Split 2 Kolom (65% Kiri / 35% Kanan) -->
-				<div
-					class="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-[65fr_35fr] lg:gap-8"
-				>
-					<!-- Kolom Kiri: Headline + Kenapa saya bilang ini? -->
-					<div class="order-2 flex flex-col gap-5 lg:order-1">
-						{#if isFallback}
-							<div class="space-y-2">
-								<span
-									class="font-metric inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] text-on-deep-2"
-								>
-									Ringkasan angka lokal
-								</span>
-								<h2
-									class="font-display text-[20px] leading-[1.35] font-medium text-[#F8FAFC] text-balance sm:text-[24px]"
-								>
-									{TODAY_SUMMARY.insight.fallbackBody}
-								</h2>
-							</div>
-						{:else if hasLiveSummary && dashboardData?.insight}
-							{@const rawTitle = dashboardData.insight.title.replace(/\.$/, '')}
-							{@const parts = rawTitle.split(' ')}
-							<h2
-								class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
+				<!-- Kolom Kiri: Headline + Ringkasan Poin Menu Playground -->
+				<div class="order-2 flex flex-col gap-5 lg:order-1">
+					{#if isFallback}
+						<div class="space-y-2">
+							<span
+								class="font-metric inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] text-on-deep-2"
 							>
-								{#if parts.length > 3}
-									{parts.slice(0, -2).join(' ')}
-									<AccentText tone={heroTone === 'amber' ? 'amber' : 'ocean'}>
-										{parts.slice(-2).join(' ')}
-									</AccentText>
-									— ambil jeda singkat sebelum lanjut.
-								{:else}
-									{rawTitle} —
-									<AccentText tone={heroTone === 'amber' ? 'amber' : 'ocean'}>
-										ambil jeda singkat
-									</AccentText>
-									sebelum lanjut.
-								{/if}
-							</h2>
-						{:else if isPersonalMode}
+								Ringkasan angka lokal
+							</span>
 							<h2
-								class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
+								class="font-display text-[20px] leading-[1.35] font-medium text-[#F8FAFC] text-balance sm:text-[24px]"
 							>
-								Akun pribadimu siap — mulai
-								<AccentText tone="ocean">check-in 30 detik</AccentText> agar ritme harianmu terbaca.
+								{TODAY_SUMMARY.insight.fallbackBody}
 							</h2>
-						{:else if isDemoMode}
-							<h2
-								class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
-							>
-								Menyelaraskan ringkasan
-								<AccentText tone="ocean">Mode Demo 30 hari</AccentText> dari server…
-							</h2>
-						{:else}
-							<h2
-								class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
-							>
-								Waktu di Mindscape dan pindah tab meningkat sejak 20:00 —
-								<AccentText tone="amber">ambil jeda 10 menit</AccentText> sebelum lanjut.
-							</h2>
-						{/if}
-
-						<!-- Blok Interaktif "Kenapa saya bilang ini?" -->
-						<div
-							class="flex flex-col gap-3 rounded-[12px] border border-white/15 bg-white/[0.04] p-4"
+						</div>
+					{:else if isPersonalMode && pointSummary.hasAnyInput}
+						<h2
+							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
 						>
-							{#if hasLiveSummary && dashboardData}
-								<button
-									type="button"
-									onclick={() => (showAllSignals = !showAllSignals)}
-									aria-expanded={showAllSignals}
-									aria-controls="sinyal-detail-panel"
-									class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
-								>
-									<span class="text-xs font-semibold text-white">
-										{dashboardData.explainer?.question || 'Kenapa saya bilang ini?'}
-									</span>
-									<span
-										class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
-									>
-										<span>
-											{#if liveFactors.length === 0}
-												Sinyal harian
-											{:else if showAllSignals}
-												{liveFactors.length} sinyal utama
-											{:else}
-												{Math.min(2, liveFactors.length)} sinyal utama
-											{/if}
-										</span>
-										<ChevronDown
-											class="size-3.5 transition-transform duration-200 {showAllSignals
-												? 'rotate-180'
-												: ''}"
-											aria-hidden="true"
-										/>
-									</span>
-								</button>
-
-								{#if primaryLiveFactors.length > 0}
-									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-										{#each primaryLiveFactors as factor (factor.code)}
-											<div class="flex flex-col gap-1.5">
-												<div class="font-metric flex items-center justify-between gap-2 text-xs">
-													<span class="truncate text-on-deep-2">{factor.label}</span>
-													<span class="shrink-0 font-medium text-white">
-														{factor.valueText} vs {factor.baselineText}
-													</span>
-												</div>
-												<div class="relative h-2 w-full rounded-full bg-white/15">
-													<div
-														class="h-full rounded-full transition-[width] duration-500 ease-out"
-														style="width: {factor.barPct}%; background-color: {factor.barColor};"
-													></div>
-													<span
-														class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-														style="left: {factor.baselinePct}%;"
-														aria-hidden="true"
-													></span>
-												</div>
-												<div
-													class="flex items-center justify-between text-[11px] leading-none text-on-deep-2"
-												>
-													<span class="font-metric">Baseline {factor.baselineText}</span>
-													<span class="font-metric text-[#FDE68A]">{factor.sigmaText}</span>
-												</div>
-											</div>
-										{/each}
-									</div>
-								{:else}
-									<p class="text-xs leading-relaxed text-on-deep-2">
-										Sinyal harianmu sedang dianalisis terhadap baseline personal.
-									</p>
-								{/if}
-
-								{#if showAllSignals}
-									<div
-										id="sinyal-detail-panel"
-										class="anim-fade-up flex flex-col gap-3 border-t border-white/15 pt-3"
-									>
-										{#each extraLiveFactors as factor (factor.code)}
-											<div class="flex flex-col gap-1.5">
-												<div
-													class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs"
-												>
-													<span class="text-on-deep-2">{factor.label}</span>
-													<span class="font-medium text-white">
-														{factor.valueText} vs {factor.baselineText}
-														<span class="ml-1 text-[#FDE68A]">({factor.sigmaText})</span>
-													</span>
-												</div>
-												<div class="relative h-2 w-full rounded-full bg-white/15">
-													<div
-														class="h-full rounded-full transition-[width] duration-500 ease-out"
-														style="width: {factor.barPct}%; background-color: {factor.barColor};"
-													></div>
-													<span
-														class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-														style="left: {factor.baselinePct}%;"
-														aria-hidden="true"
-													></span>
-												</div>
-											</div>
-										{/each}
-										<div
-											class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
-										>
-											<p class="leading-relaxed">
-												{dashboardData.disclaimer ||
-													'Angka dibandingkan dengan baseline personalmu sendiri, bukan standar klinis.'}
-											</p>
-											<a
-												href={resolve('/app/coach')}
-												class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
-											>
-												Bahas bersama Coach AI
-												<ArrowRight class="size-3.5" aria-hidden="true" />
-											</a>
-										</div>
-									</div>
-								{/if}
+							{pointSummary.headlineStatement}
+						</h2>
+					{:else if hasLiveSummary && dashboardData?.insight}
+						{@const rawTitle = dashboardData.insight.title.replace(/\.$/, '')}
+						{@const parts = rawTitle.split(' ')}
+						<h2
+							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
+						>
+							{#if parts.length > 3}
+								{parts.slice(0, -2).join(' ')}
+								<AccentText tone={heroTone === 'amber' ? 'amber' : 'ocean'}>
+									{parts.slice(-2).join(' ')}
+								</AccentText>
+								— ambil jeda singkat sebelum lanjut.
 							{:else}
-								<button
-									type="button"
-									onclick={() => (showAllSignals = !showAllSignals)}
-									aria-expanded={showAllSignals}
-									aria-controls="sinyal-detail-panel"
-									class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+								{rawTitle} —
+								<AccentText tone={heroTone === 'amber' ? 'amber' : 'ocean'}>
+									ambil jeda singkat
+								</AccentText>
+								sebelum lanjut.
+							{/if}
+						</h2>
+					{:else if isPersonalMode}
+						<h2
+							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
+						>
+							Isi minimal satu menu hari ini — mulai
+							<AccentText tone="ocean">Check-in 30 detik</AccentText> atau Focus Room agar poin dan indeksmu
+							langsung terbaca.
+						</h2>
+					{:else if isDemoMode}
+						<h2
+							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
+						>
+							Menyelaraskan ringkasan
+							<AccentText tone="ocean">Mode Demo 30 hari</AccentText> dari server…
+						</h2>
+					{:else}
+						<h2
+							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
+						>
+							Waktu di Mindscape dan pindah tab meningkat sejak 20:00 —
+							<AccentText tone="amber">ambil jeda 10 menit</AccentText> sebelum lanjut.
+						</h2>
+					{/if}
+
+					<!-- Blok Interaktif "Kenapa saya bilang ini?" & Poin Menu Playground -->
+					<div
+						class="flex flex-col gap-3 rounded-[12px] border border-white/15 bg-white/[0.04] p-4"
+					>
+						{#if isPersonalMode}
+							<button
+								type="button"
+								onclick={() => (showAllSignals = !showAllSignals)}
+								aria-expanded={showAllSignals}
+								aria-controls="sinyal-detail-panel"
+								class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+							>
+								<span class="text-xs font-semibold text-white">
+									Rincian Poin Menu Playground ({pointSummary.totalEarnedPoints}/{pointSummary.totalMaxPoints}
+									pt)
+								</span>
+								<span
+									class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
 								>
-									<span class="text-xs font-semibold text-white">
-										{isPersonalMode ? 'Pratinjau · ' : ''}Kenapa saya bilang ini?
+									<span>
+										{showAllSignals ? '4 menu' : `${pointSummary.filledMenuCount} terisi · semua 4`}
 									</span>
-									<span
-										class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
+									<ChevronDown
+										class="size-3.5 transition-transform duration-200 {showAllSignals
+											? 'rotate-180'
+											: ''}"
+										aria-hidden="true"
+									/>
+								</span>
+							</button>
+
+							<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+								{#each pointSummary.menus.slice(0, 2) as menu (menu.id)}
+									{@const pct = Math.round((menu.earnedPoints / menu.maxPoints) * 100)}
+									<a
+										href={resolve(menu.href as '/app/checkin' | '/app/focus')}
+										class="group flex flex-col gap-1.5"
 									>
-										<span>
-											{showAllSignals
-												? `${TODAY_SUMMARY.explainerFactors.length} sinyal utama`
-												: '2 sinyal utama'}
-										</span>
-										<ChevronDown
-											class="size-3.5 transition-transform duration-200 {showAllSignals
-												? 'rotate-180'
-												: ''}"
-											aria-hidden="true"
-										/>
-									</span>
-								</button>
-
-								<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-									<!-- Sinyal 1: Waktu di Mindscape -->
-									<div class="flex flex-col gap-1.5">
-										<div class="font-metric flex items-center justify-between text-xs">
-											<span class="text-on-deep-2">Waktu di Mindscape</span>
-											<span class="font-medium text-white">
-												{formatNumber(mindscapeActiveHours, 1)}j aktif vs target {formatNumber(
-													mindscapeTargetHours,
-													1
-												)}j
+										<div class="font-metric flex items-center justify-between gap-2 text-xs">
+											<span class="truncate text-on-deep-2 group-hover:text-white">
+												{menu.label}
+											</span>
+											<span class="shrink-0 font-medium text-white">
+												{menu.earnedPoints}/{menu.maxPoints} pt
 											</span>
 										</div>
 										<div class="relative h-2 w-full rounded-full bg-white/15">
 											<div
-												class="h-full rounded-full bg-[#38BDF8] transition-[width] duration-500 ease-out"
-												style="width: {mindscapeBarPct}%;"
+												class="h-full rounded-full transition-[width] duration-500 ease-out {menu.filled
+													? 'bg-[#2DD4BF]'
+													: 'bg-white/25'}"
+												style="width: {menu.filled ? Math.max(8, pct) : 0}%;"
 											></div>
-											<span
-												class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-												style="left: {mindscapeTargetPct}%;"
-												aria-hidden="true"
-											></span>
 										</div>
-										<div class="relative h-3.5">
+										<div
+											class="flex items-center justify-between gap-2 text-[11px] leading-tight text-on-deep-2"
+										>
+											<span class="truncate">{menu.statement}</span>
 											<span
-												class="font-metric absolute -translate-x-1/2 text-[11px] leading-none text-on-deep-2"
-												style="left: {mindscapeTargetPct}%;"
+												class="font-metric shrink-0 {menu.filled
+													? 'text-[#99F6E4]'
+													: 'text-on-deep-2/70'}"
 											>
-												Target
+												{menu.filled ? 'Terisi' : 'Belum diisi'}
 											</span>
 										</div>
-									</div>
+									</a>
+								{/each}
+							</div>
 
-									<!-- Sinyal 2: Tidur semalam (sinkron dengan checkin.today.sleepHours) -->
-									<div class="flex flex-col gap-1.5">
-										<div class="font-metric flex items-center justify-between text-xs">
-											<span class="text-on-deep-2">Tidur semalam</span>
-											<span class="font-medium text-white">
-												{formatNumber(todaySleep ?? TODAY_SUMMARY.sleep.hours, 1)}j vs {formatNumber(
-													TODAY_SUMMARY.sleep.baseline,
-													1
-												)}j
-											</span>
-										</div>
-										<div class="relative h-2 w-full rounded-full bg-white/15">
-											<div
-												class="h-full rounded-full bg-[#FBBF24] transition-[width] duration-500 ease-out"
-												style="width: {sleepBarPct}%;"
-											></div>
-											<span
-												class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-												style="left: {sleepBaselinePct}%;"
-												aria-hidden="true"
-											></span>
-										</div>
-										<div class="flex justify-end pr-[8%]">
-											<span class="font-metric text-[11px] text-on-deep-2">Baseline</span>
-										</div>
+							{#if showAllSignals}
+								<div
+									id="sinyal-detail-panel"
+									class="anim-fade-up flex flex-col gap-3 border-t border-white/15 pt-3"
+								>
+									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+										{#each pointSummary.menus.slice(2) as menu (menu.id)}
+											{@const pct = Math.round((menu.earnedPoints / menu.maxPoints) * 100)}
+											<a
+												href={resolve(menu.href as '/app' | '/app/focus-dna')}
+												class="group flex flex-col gap-1.5"
+											>
+												<div class="font-metric flex items-center justify-between gap-2 text-xs">
+													<span class="truncate text-on-deep-2 group-hover:text-white">
+														{menu.label}
+													</span>
+													<span class="shrink-0 font-medium text-white">
+														{menu.earnedPoints}/{menu.maxPoints} pt
+													</span>
+												</div>
+												<div class="relative h-2 w-full rounded-full bg-white/15">
+													<div
+														class="h-full rounded-full transition-[width] duration-500 ease-out {menu.filled
+															? 'bg-[#38BDF8]'
+															: 'bg-white/25'}"
+														style="width: {menu.filled ? Math.max(8, pct) : 0}%;"
+													></div>
+												</div>
+												<p class="truncate text-[11px] text-on-deep-2">{menu.statement}</p>
+											</a>
+										{/each}
+									</div>
+									<div
+										class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
+									>
+										<p class="leading-relaxed">
+											Indeks dihitung langsung dari menu yang sudah diisi hari ini, walau baru satu
+											menu.
+										</p>
+										<a
+											href={resolve('/app/coach')}
+											class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
+										>
+											Bahas bersama Coach AI
+											<ArrowRight class="size-3.5" aria-hidden="true" />
+										</a>
 									</div>
 								</div>
+							{/if}
+						{:else if hasLiveSummary && dashboardData}
+							<button
+								type="button"
+								onclick={() => (showAllSignals = !showAllSignals)}
+								aria-expanded={showAllSignals}
+								aria-controls="sinyal-detail-panel"
+								class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+							>
+								<span class="text-xs font-semibold text-white">
+									{dashboardData.explainer?.question || 'Kenapa saya bilang ini?'}
+								</span>
+								<span
+									class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
+								>
+									<span>
+										{#if liveFactors.length === 0}
+											Sinyal harian
+										{:else if showAllSignals}
+											{liveFactors.length} sinyal utama
+										{:else}
+											{Math.min(2, liveFactors.length)} sinyal utama
+										{/if}
+									</span>
+									<ChevronDown
+										class="size-3.5 transition-transform duration-200 {showAllSignals
+											? 'rotate-180'
+											: ''}"
+										aria-hidden="true"
+									/>
+								</span>
+							</button>
 
-								<!-- Detail Faktor ke-3 (tab_leave) saat diklik -->
-								{#if showAllSignals && tabFactor}
-									<div
-										id="sinyal-detail-panel"
-										class="anim-fade-up flex flex-col gap-2.5 border-t border-white/15 pt-3"
-									>
+							{#if primaryLiveFactors.length > 0}
+								<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+									{#each primaryLiveFactors as factor (factor.code)}
 										<div class="flex flex-col gap-1.5">
-											<div
-												class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs"
-											>
-												<span class="text-on-deep-2">{tabFactor.label}</span>
-												<span class="font-medium text-white">
-													{TODAY_SUMMARY.windowSignals.tabLeavePerWindow} vs
-													{TODAY_SUMMARY.windowSignals.baselineTabLeave} kali /
-													{TODAY_SUMMARY.windowSignals.windowMinutes} mnt
-													<span class="ml-1 text-[#FDE68A]">({tabFactor.delta})</span>
+											<div class="font-metric flex items-center justify-between gap-2 text-xs">
+												<span class="truncate text-on-deep-2">{factor.label}</span>
+												<span class="shrink-0 font-medium text-white">
+													{factor.valueText} vs {factor.baselineText}
 												</span>
 											</div>
 											<div class="relative h-2 w-full rounded-full bg-white/15">
 												<div
-													class="h-full rounded-full bg-[#F59E0B] transition-[width] duration-500 ease-out"
-													style="width: {tabBarPct}%;"
+													class="h-full rounded-full transition-[width] duration-500 ease-out"
+													style="width: {factor.barPct}%; background-color: {factor.barColor};"
 												></div>
 												<span
 													class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-													style="left: {tabBaselinePct}%;"
+													style="left: {factor.baselinePct}%;"
+													aria-hidden="true"
+												></span>
+											</div>
+											<div
+												class="flex items-center justify-between text-[11px] leading-none text-on-deep-2"
+											>
+												<span class="font-metric">Baseline {factor.baselineText}</span>
+												<span class="font-metric text-[#FDE68A]">{factor.sigmaText}</span>
+											</div>
+										</div>
+									{/each}
+								</div>
+							{:else}
+								<p class="text-xs leading-relaxed text-on-deep-2">
+									Sinyal harianmu sedang dianalisis terhadap baseline personal.
+								</p>
+							{/if}
+
+							{#if showAllSignals}
+								<div
+									id="sinyal-detail-panel"
+									class="anim-fade-up flex flex-col gap-3 border-t border-white/15 pt-3"
+								>
+									{#each extraLiveFactors as factor (factor.code)}
+										<div class="flex flex-col gap-1.5">
+											<div
+												class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs"
+											>
+												<span class="text-on-deep-2">{factor.label}</span>
+												<span class="font-medium text-white">
+													{factor.valueText} vs {factor.baselineText}
+													<span class="ml-1 text-[#FDE68A]">({factor.sigmaText})</span>
+												</span>
+											</div>
+											<div class="relative h-2 w-full rounded-full bg-white/15">
+												<div
+													class="h-full rounded-full transition-[width] duration-500 ease-out"
+													style="width: {factor.barPct}%; background-color: {factor.barColor};"
+												></div>
+												<span
+													class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
+													style="left: {factor.baselinePct}%;"
 													aria-hidden="true"
 												></span>
 											</div>
 										</div>
-										<div
-											class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
+									{/each}
+									<div
+										class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
+									>
+										<p class="leading-relaxed">
+											{dashboardData.disclaimer ||
+												'Angka dibandingkan dengan baseline personalmu sendiri, bukan standar klinis.'}
+										</p>
+										<a
+											href={resolve('/app/coach')}
+											class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
 										>
-											<p class="leading-relaxed">{tabFactor.note}</p>
-											<a
-												href={resolve(TODAY_SUMMARY.insight.actionHref)}
-												class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
-											>
-												{TODAY_SUMMARY.insight.actionLabel}
-												<ArrowRight class="size-3.5" aria-hidden="true" />
-											</a>
-										</div>
+											Bahas bersama Coach AI
+											<ArrowRight class="size-3.5" aria-hidden="true" />
+										</a>
 									</div>
-								{/if}
+								</div>
 							{/if}
-						</div>
-					</div>
-
-					<!-- Kolom Kanan: Indeks Stres + Sub-stats -->
-					<div
-						class="order-1 flex flex-col items-start justify-center gap-3.5 lg:order-2 lg:items-end lg:border-l lg:border-white/15 lg:pl-6"
-					>
-						<div
-							class="flex w-full items-end justify-between gap-3 lg:w-auto lg:flex-col lg:items-end lg:gap-1"
-						>
-							<div class="flex flex-col items-start gap-1 lg:items-end">
-								<span class="font-metric text-xs leading-none text-on-deep-2">
-									Indeks stres saat ini
+						{:else}
+							<button
+								type="button"
+								onclick={() => (showAllSignals = !showAllSignals)}
+								aria-expanded={showAllSignals}
+								aria-controls="sinyal-detail-panel"
+								class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+							>
+								<span class="text-xs font-semibold text-white">
+									{isPersonalMode ? 'Pratinjau · ' : ''}Kenapa saya bilang ini?
 								</span>
-								<div class="flex items-baseline gap-1.5">
-									{#if stressScore !== null}
-										<CountUp
-											value={stressScore}
-											class="font-display text-[56px] leading-none font-medium text-white sm:text-[68px]"
-										/>
-									{:else}
-										<span
-											class="font-display text-[56px] leading-none font-medium text-white/80 sm:text-[68px]"
-										>
-											—
+								<span
+									class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
+								>
+									<span>
+										{showAllSignals
+											? `${TODAY_SUMMARY.explainerFactors.length} sinyal utama`
+											: '2 sinyal utama'}
+									</span>
+									<ChevronDown
+										class="size-3.5 transition-transform duration-200 {showAllSignals
+											? 'rotate-180'
+											: ''}"
+										aria-hidden="true"
+									/>
+								</span>
+							</button>
+
+							<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+								<!-- Sinyal 1: Waktu di Mindscape -->
+								<div class="flex flex-col gap-1.5">
+									<div class="font-metric flex items-center justify-between text-xs">
+										<span class="text-on-deep-2">Waktu di Mindscape</span>
+										<span class="font-medium text-white">
+											{formatNumber(mindscapeActiveHours, 1)}j aktif vs target {formatNumber(
+												mindscapeTargetHours,
+												1
+											)}j
 										</span>
-									{/if}
-									<span class="font-metric text-sm text-on-deep-2">/100</span>
+									</div>
+									<div class="relative h-2 w-full rounded-full bg-white/15">
+										<div
+											class="h-full rounded-full bg-[#38BDF8] transition-[width] duration-500 ease-out"
+											style="width: {mindscapeBarPct}%;"
+										></div>
+										<span
+											class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
+											style="left: {mindscapeTargetPct}%;"
+											aria-hidden="true"
+										></span>
+									</div>
+									<div class="relative h-3.5">
+										<span
+											class="font-metric absolute -translate-x-1/2 text-[11px] leading-none text-on-deep-2"
+											style="left: {mindscapeTargetPct}%;"
+										>
+											Target
+										</span>
+									</div>
+								</div>
+
+								<!-- Sinyal 2: Tidur semalam (sinkron dengan checkin.today.sleepHours) -->
+								<div class="flex flex-col gap-1.5">
+									<div class="font-metric flex items-center justify-between text-xs">
+										<span class="text-on-deep-2">Tidur semalam</span>
+										<span class="font-medium text-white">
+											{formatNumber(todaySleep ?? TODAY_SUMMARY.sleep.hours, 1)}j vs {formatNumber(
+												TODAY_SUMMARY.sleep.baseline,
+												1
+											)}j
+										</span>
+									</div>
+									<div class="relative h-2 w-full rounded-full bg-white/15">
+										<div
+											class="h-full rounded-full bg-[#FBBF24] transition-[width] duration-500 ease-out"
+											style="width: {sleepBarPct}%;"
+										></div>
+										<span
+											class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
+											style="left: {sleepBaselinePct}%;"
+											aria-hidden="true"
+										></span>
+									</div>
+									<div class="flex justify-end pr-[8%]">
+										<span class="font-metric text-[11px] text-on-deep-2">Baseline</span>
+									</div>
 								</div>
 							</div>
 
-							<span
-								class="font-metric inline-flex items-center rounded-full border px-3 py-1 text-xs lg:mt-1 {stressSigma !==
-								null
-									? 'border-[#FBBF24]/45 bg-[#F59E0B]/20 text-[#FDE68A]'
-									: 'border-white/20 bg-white/10 text-on-deep-2'}"
-							>
-								{#if stressSigma !== null}
-									{formatSigma(stressSigma)} · {sigmaCaption}
-								{:else}
-									{sigmaCaption}
-								{/if}
-							</span>
-						</div>
-
-						<div
-							class="font-metric flex flex-wrap items-center gap-2.5 pt-1 text-xs text-[#E2E8F0]"
-						>
-							<span class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5">
-								Fokus {focusScore !== null ? focusScore : '—'}
-							</span>
-							<span class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5">
-								Tidur {todaySleep !== null ? `${formatNumber(todaySleep, 1)} jam` : '—'}
-							</span>
-						</div>
+							<!-- Detail Faktor ke-3 (tab_leave) saat diklik -->
+							{#if showAllSignals && tabFactor}
+								<div
+									id="sinyal-detail-panel"
+									class="anim-fade-up flex flex-col gap-2.5 border-t border-white/15 pt-3"
+								>
+									<div class="flex flex-col gap-1.5">
+										<div
+											class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs"
+										>
+											<span class="text-on-deep-2">{tabFactor.label}</span>
+											<span class="font-medium text-white">
+												{TODAY_SUMMARY.windowSignals.tabLeavePerWindow} vs
+												{TODAY_SUMMARY.windowSignals.baselineTabLeave} kali /
+												{TODAY_SUMMARY.windowSignals.windowMinutes} mnt
+												<span class="ml-1 text-[#FDE68A]">({tabFactor.delta})</span>
+											</span>
+										</div>
+										<div class="relative h-2 w-full rounded-full bg-white/15">
+											<div
+												class="h-full rounded-full bg-[#F59E0B] transition-[width] duration-500 ease-out"
+												style="width: {tabBarPct}%;"
+											></div>
+											<span
+												class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
+												style="left: {tabBaselinePct}%;"
+												aria-hidden="true"
+											></span>
+										</div>
+									</div>
+									<div
+										class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
+									>
+										<p class="leading-relaxed">{tabFactor.note}</p>
+										<a
+											href={resolve(TODAY_SUMMARY.insight.actionHref)}
+											class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
+										>
+											{TODAY_SUMMARY.insight.actionLabel}
+											<ArrowRight class="size-3.5" aria-hidden="true" />
+										</a>
+									</div>
+								</div>
+							{/if}
+						{/if}
 					</div>
 				</div>
-			</DeepPanel>
-		{/if}
+
+				<!-- Kolom Kanan: Indeks Stres + Sub-stats -->
+				<div
+					class="order-1 flex flex-col items-start justify-center gap-3.5 lg:order-2 lg:items-end lg:border-l lg:border-white/15 lg:pl-6"
+				>
+					<div
+						class="flex w-full items-end justify-between gap-3 lg:w-auto lg:flex-col lg:items-end lg:gap-1"
+					>
+						<div class="flex flex-col items-start gap-1 lg:items-end">
+							<span class="font-metric text-xs leading-none text-on-deep-2">
+								Indeks stres saat ini
+							</span>
+							<div class="flex items-baseline gap-1.5">
+								{#if stressScore !== null}
+									<CountUp
+										value={stressScore}
+										class="font-display text-[56px] leading-none font-medium text-white sm:text-[68px]"
+									/>
+								{:else}
+									<span
+										class="font-display text-[56px] leading-none font-medium text-white/80 sm:text-[68px]"
+									>
+										—
+									</span>
+								{/if}
+								<span class="font-metric text-sm text-on-deep-2">/100</span>
+							</div>
+						</div>
+
+						<span
+							class="font-metric inline-flex items-center rounded-full border px-3 py-1 text-xs lg:mt-1 {stressSigma !==
+							null
+								? 'border-[#FBBF24]/45 bg-[#F59E0B]/20 text-[#FDE68A]'
+								: 'border-white/20 bg-white/10 text-on-deep-2'}"
+						>
+							{#if stressSigma !== null}
+								{formatSigma(stressSigma)} · {sigmaCaption}
+							{:else}
+								{sigmaCaption}
+							{/if}
+						</span>
+					</div>
+
+					<div class="font-metric flex flex-wrap items-center gap-2.5 pt-1 text-xs text-[#E2E8F0]">
+						<span class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5">
+							Fokus {focusScore !== null ? focusScore : '—'}
+						</span>
+						<span class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5">
+							Tidur {todaySleep !== null ? `${formatNumber(todaySleep, 1)} jam` : '—'}
+						</span>
+					</div>
+				</div>
+			</div>
+		</DeepPanel>
 
 		<!-- 3. Aksi Cepat Utama: Langkah Ringan Hari Ini / Recharge Quest -->
 		<MicroBreakCard
@@ -1172,7 +1463,8 @@
 					<TrendChart
 						data={trendChartData}
 						baseline={trendBaseline}
-						title="Tren stres & fokus · {trendChartData.length} hari"
+						title="Tren stres & fokus · {trendChartData.length} hari tercatat"
+						subtitle="Rekap hingga 14 hari · Hari Ini sebagai sheet poin utama"
 						class="h-full"
 					/>
 				{:else}
@@ -1184,17 +1476,19 @@
 							<h3 class="font-display text-headline-md font-medium text-heading">
 								Tren stres &amp; fokus · 14 hari
 							</h3>
-							<p class="mt-0.5 text-xs text-ink-2">Perbandingan terhadap baseline personalmu</p>
+							<p class="mt-0.5 text-xs text-ink-2">
+								Rekap harian · langsung tampil mulai dari 1 input menu hari ini
+							</p>
 						</div>
 						<div
 							class="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border-strong bg-canvas/70 px-6 py-8 text-center"
 						>
 							<p class="font-display text-base font-medium text-heading">
-								{isPersonalMode ? 'Belum ada riwayat tren pribadimu' : 'Menyiapkan grafik tren…'}
+								{isPersonalMode ? 'Belum ada input menu hari ini' : 'Menyiapkan grafik tren…'}
 							</p>
 							<p class="max-w-sm text-xs leading-relaxed text-ink-2">
 								{isPersonalMode
-									? 'Lakukan check-in 30 detik atau selesaikan sesi Focus Room agar kurva stres & fokus pribadimu mulai tergambar.'
+									? 'Isi salah satu menu (Check-in 30 detik, Focus Room, atau Langkah Ringan) agar grafik stres, fokus, dan sheet poin harimu langsung muncul hari ini.'
 									: 'Memuat data tren 14 hari dari sesi Mode Demo.'}
 							</p>
 							{#if isPersonalMode}
@@ -1205,7 +1499,7 @@
 									size="md"
 									class="mt-1 text-xs"
 								>
-									Mulai Check-in Pertama
+									Isi Check-in Hari Ini
 								</Button>
 							{/if}
 						</div>
@@ -1223,12 +1517,12 @@
 					<div class="flex items-center justify-between gap-2">
 						<h3 class="font-display text-headline-md font-medium text-heading">Focus DNA</h3>
 						<span
-							class="font-metric text-xs leading-none {isFocusPreview ? 'text-teal' : 'text-ink-2'}"
+							class="font-metric text-xs leading-none {isPersonalMode ? 'text-teal' : 'text-ink-2'}"
 						>
-							{#if isFocusPreview}
-								Pratinjau · {focusDnaData?.active_days ?? 0}/{focusDnaData?.min_active_days ?? 5} hari
-							{:else if isLive && focusDnaData && focusDnaData.status !== 'siap'}
-								{focusDnaData.active_days}/{focusDnaData.min_active_days} hari aktif
+							{#if focusDnaReady && focusDnaData}
+								{focusDnaData.active_days} hari aktif
+							{:else if isPersonalMode}
+								Hari ini · {productiveTime.todayActiveHourCount} jam aktif
 							{:else}
 								Ritme 24 jam
 							{/if}
@@ -1271,10 +1565,10 @@
 						>
 							<span class="inline-flex items-center gap-1.5 text-xs font-medium text-teal">
 								<span class="size-1.5 rounded-full bg-teal" aria-hidden="true"></span>
-								{focusDnaReady || isFocusPreview ? 'Jam emas' : 'Jam produktif'}
+								{focusDnaReady || goldenWindowDisplay !== '—' ? 'Jam emas' : 'Jam produktif'}
 							</span>
 							<span class="font-metric text-[13px] font-semibold text-teal">
-								{focusDnaReady || isFocusPreview
+								{focusDnaReady || goldenWindowDisplay !== '—'
 									? goldenWindowDisplay
 									: productiveTime.todayTimerDisplay}
 							</span>
@@ -1285,9 +1579,7 @@
 						>
 							<span class="text-xs font-medium text-amber-ink">Jam lesu</span>
 							<span class="font-metric text-[13px] font-medium text-amber-ink">
-								{isLive && focusDnaData && !focusDnaReady && !isFocusPreview
-									? 'Belum cukup data'
-									: slumpWindowDisplay}
+								{slumpWindowDisplay}
 							</span>
 						</a>
 					</div>

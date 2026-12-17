@@ -48,10 +48,19 @@
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import { consent } from '#lib/stores/consent.svelte.js';
+	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
 	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { TODAY_SUMMARY } from '#lib/mock/demo.js';
 	import { COACH_DATA } from '#lib/mock/features.js';
+	import {
+		localDateKey,
+		readCompletedSteps,
+		readFocusSchedule,
+		readFocusSignals,
+		readFocusTasks
+	} from '#lib/utils/focusLocal.js';
+	import { computeDailyPointSummary } from '#lib/utils/pointSystem.js';
 	import { reveal } from '#lib/utils/reveal.js';
 	import { formatNumber, formatSigma } from '#lib/utils/format.js';
 
@@ -134,11 +143,73 @@
 		);
 	});
 
+	const todayIso = localDateKey();
+	const todayCheckin = $derived(
+		workspace.checkins.find((c) => c.checkin_date === todayIso) ?? null
+	);
+	const coachPointSummary = $derived.by(() => {
+		const uid = user?.id ?? auth.user?.id ?? null;
+		const tasks =
+			workspace.focusTasksToday.length > 0
+				? workspace.focusTasksToday
+				: (readFocusTasks(uid) ?? []);
+		const signals = readFocusSignals(uid, todayIso);
+		const completedSteps = readCompletedSteps(uid);
+		const scheduledSlots = readFocusSchedule(uid);
+		const remoteDoneQuests = (questsData?.quests ?? []).filter((q) => q.status === 'done').length;
+		const remoteStartedQuests = (questsData?.quests ?? []).filter(
+			(q) => q.status === 'started'
+		).length;
+
+		return computeDailyPointSummary({
+			checkin: todayCheckin
+				? {
+						filled: true,
+						mood: todayCheckin.mood,
+						energy: todayCheckin.energy ?? 3,
+						subjectiveStress: todayCheckin.stress_self ?? 3,
+						sleepHours: todayCheckin.sleep_hours ?? 7.0,
+						tags: todayCheckin.tags ?? []
+					}
+				: { filled: false },
+			focusRoom: {
+				tasksCount: tasks.length,
+				doneTasksCount: tasks.filter((t) => t.done).length,
+				completedSessions: productiveTime.todayCompletedSessions,
+				focusWindowCount: signals?.sentWindowCount ?? 0,
+				activeSecondsInFocus: signals?.activeSecondsInFocus ?? 0,
+				tabLeaveCount: signals?.tabLeaveCount ?? productiveTime.todayTabSwitches,
+				idleRatio: signals?.idleRatio ?? 0,
+				errorRate: signals?.errorRate ?? 0
+			},
+			recovery: {
+				completedCount: Math.max(remoteDoneQuests, completedSteps.length),
+				startedCount: remoteStartedQuests
+			},
+			rhythm: {
+				activeSeconds: Math.max(
+					productiveTime.remoteToday?.active_seconds ?? 0,
+					productiveTime.todayActiveSeconds
+				),
+				tabSwitches: Math.max(
+					productiveTime.remoteToday?.tab_switch_count ?? 0,
+					productiveTime.todayTabSwitches
+				),
+				acceptedSlotsCount: scheduledSlots.length
+			}
+		});
+	});
+
 	const contextTiles = $derived.by(() => {
 		const cachedDash = workspace.dashboard?.summary ?? null;
 		const cachedForecast = workspace.forecast?.summary ?? null;
 		const hasLiveAny = Boolean(
-			insightsToday || forecast || coachInsight?.inputSummary || cachedDash || cachedForecast
+			insightsToday ||
+			forecast ||
+			coachInsight?.inputSummary ||
+			cachedDash ||
+			cachedForecast ||
+			coachPointSummary.hasAnyInput
 		);
 		if (isGuestPreview || (isDemoPreview && !hasLiveAny)) {
 			return [
@@ -181,9 +252,13 @@
 		const summary = coachInsight?.inputSummary;
 
 		const stressScore =
+			(auth.isPersonalAccount && coachPointSummary.hasAnyInput
+				? coachPointSummary.stressIndex
+				: null) ??
 			insightsToday?.stressScore ??
 			cachedDash?.stress_score ??
-			readSummaryNumber(summary, ['stress_score', 'stress']);
+			readSummaryNumber(summary, ['stress_score', 'stress']) ??
+			coachPointSummary.stressIndex;
 		const stressSigma =
 			insightsToday?.stressSigma ??
 			cachedDash?.deviation_sigma ??
@@ -193,11 +268,16 @@
 			readSummaryNumber(summary, ['baseline_stress', 'stress_baseline']);
 
 		const focusScore =
+			(auth.isPersonalAccount && coachPointSummary.hasAnyInput
+				? coachPointSummary.focusIndex
+				: null) ??
 			insightsToday?.focusScore ??
 			cachedDash?.focus_score ??
-			readSummaryNumber(summary, ['focus_score', 'focus']);
+			readSummaryNumber(summary, ['focus_score', 'focus']) ??
+			coachPointSummary.focusIndex;
 
 		const sleepHours =
+			todayCheckin?.sleep_hours ??
 			insightsToday?.sleepHours ??
 			cachedDash?.sleep_hours ??
 			readSummaryNumber(summary, ['sleep_hours', 'sleep']);
@@ -232,15 +312,19 @@
 				sub:
 					stressSigma !== null
 						? formatSigma(stressSigma)
-						: stressBaseline !== null
-							? `normal ${formatNumber(stressBaseline, 0)}`
-							: '/ 100',
+						: coachPointSummary.hasAnyInput
+							? `${coachPointSummary.filledEarnedPoints}/${coachPointSummary.filledMaxPoints} pt`
+							: stressBaseline !== null
+								? `normal ${formatNumber(stressBaseline, 0)}`
+								: '/ 100',
 				tone: stressScore !== null && stressScore >= 65 ? 'text-amber-ink' : 'text-heading'
 			},
 			{
 				label: 'Fokus',
 				value: focusScore !== null ? formatNumber(focusScore, 0) : '—',
-				sub: '/ 100',
+				sub: coachPointSummary.hasAnyInput
+					? `${coachPointSummary.filledMenuCount} menu terisi`
+					: '/ 100',
 				tone: 'text-ocean'
 			},
 			{
@@ -286,8 +370,15 @@
 		return items;
 	});
 
-	const effectiveDataDays = $derived(coachInsight?.dataDays ?? insightsToday?.activeDays ?? null);
+	const effectiveDataDays = $derived(
+		Math.max(
+			coachInsight?.dataDays ?? insightsToday?.activeDays ?? 0,
+			workspace.checkins.length,
+			coachPointSummary.hasAnyInput ? 1 : 0
+		) || null
+	);
 	const effectiveBaselineReady = $derived.by(() => {
+		if (coachPointSummary.hasAnyInput) return true;
 		if (coachInsight?.baselineReady !== null && coachInsight?.baselineReady !== undefined) {
 			return coachInsight.baselineReady;
 		}
@@ -302,24 +393,18 @@
 		}
 		return insightsToday ? true : null;
 	});
-	const isLearningBaseline = $derived(
-		effectiveBaselineReady === false || (effectiveDataDays !== null && effectiveDataDays < 7)
-	);
 
 	const contextFooterNote = $derived.by(() => {
-		if (insightsToday?.status === 'belum_ada_data') {
-			return 'Belum ada data harian — mulai check-in atau Focus Room agar konteks Coach terbentuk.';
+		if (!coachPointSummary.hasAnyInput && insightsToday?.status === 'belum_ada_data') {
+			return 'Belum ada input hari ini — isi Check-in, Focus Room, atau Langkah Ringan agar konteks Coach terbentuk.';
 		}
-		if (isLearningBaseline) {
-			const days = effectiveDataDays !== null ? ` (${effectiveDataDays}/7 hari terkumpul)` : '';
-			return `Hanya angka di atas yang dibaca AI (tanpa memori habit permanen) · Masih belajar baseline personal${days}.`;
+		if (coachPointSummary.hasAnyInput) {
+			return `Hanya ringkasan angka di atas yang dibaca AI (tanpa memori permanen) · Poin hari ini ${coachPointSummary.filledEarnedPoints}/${coachPointSummary.filledMaxPoints} pt (${coachPointSummary.filledMenuCount} menu).`;
 		}
 		if (!insightsToday) {
 			return 'Hanya ringkasan angka terstruktur yang dibaca AI — tanpa nama, email, catatan pribadi, maupun memori habit permanen.';
 		}
-		const conf = insightsToday.confidence
-			? `Keyakinan ${insightsToday.confidence}`
-			: 'Baseline aktif';
+		const conf = insightsToday.confidence ? `Keyakinan ${insightsToday.confidence}` : 'Aktif';
 		const days = effectiveDataDays !== null ? ` (${effectiveDataDays} hari)` : '';
 		return `Hanya angka di atas yang dibaca AI (tanpa memori permanen) · ${conf}${days}.`;
 	});
@@ -363,7 +448,9 @@
 			: (coachInsight?.insight ??
 					(insightLoading
 						? 'Coach sedang membaca ringkasan sesi terakhirmu…'
-						: 'Belum ada insight personal. Isi check-in hari ini agar Coach bisa membaca ritmemu.'))
+						: coachPointSummary.hasAnyInput
+							? coachPointSummary.headlineStatement
+							: 'Isi salah satu menu hari ini (Check-in, Focus Room, atau Langkah Ringan) agar Coach bisa membaca ritmemu.'))
 	);
 
 	const effectiveQuests = $derived(
@@ -384,6 +471,7 @@
 			const profile = await fetchMe(signal);
 			user = profile;
 			auth.setUser(profile);
+			void workspace.loadCore(profile.id);
 		} catch (err) {
 			if (isApiError(err)) {
 				if (err.code === 'ABORTED') return;

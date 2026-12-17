@@ -288,7 +288,7 @@
 					{#if replying}
 						<span class="text-ocean">Mengetik…</span>
 					{:else if isLearningBaseline}
-						<span>Belajar baseline{dataDays !== null ? ` · ${dataDays}/7 hari` : ''}</span>
+						<span>Aktif hari ke-{Math.max(1, dataDays ?? 1)} · Menyesuaikan ritmemu</span>
 					{:else}
 						<span>Siap menemani refleksi</span>
 					{/if}

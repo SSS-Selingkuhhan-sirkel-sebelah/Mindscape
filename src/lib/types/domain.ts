@@ -14,6 +14,9 @@ export interface DailyMetric {
 	subjectiveStress: number; // 1-5
 	tags: string[];
 	isEpisode?: boolean;
+	primaryPoints?: number;
+	maxPoints?: number;
+	filledMenus?: number;
 }
 
 export interface ExplainerFactor {

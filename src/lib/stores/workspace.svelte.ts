@@ -1,8 +1,12 @@
 import { isApiError } from '#lib/api/client.js';
 import {
 	fetchBurnoutForecast,
+	fetchCheckins,
 	fetchDashboardToday,
 	fetchFocusDna,
+	fetchFocusTasks,
+	type ApiCheckinItem,
+	type ApiFocusTaskItem,
 	type ApiForecastResponse,
 	type DashboardTodayResponse,
 	type FocusDnaResponse
@@ -15,6 +19,8 @@ import {
 	type QuestsTodayData,
 	type WeeklyReflectionData
 } from '#lib/api/coach.js';
+import { addIsoDays } from '#lib/mock/demo.js';
+import { localDateKey } from '#lib/utils/focusLocal.js';
 
 /**
  * Cache reaktif lintas-halaman untuk data workspace yang sudah di-fetch dari API.
@@ -28,6 +34,10 @@ class WorkspaceStore {
 	forecast = $state<ApiForecastResponse | null>(null);
 	weekly = $state<WeeklyReflectionData | null>(null);
 	coachInsight = $state<CoachInsightData | null>(null);
+	checkins = $state<ApiCheckinItem[]>([]);
+	focusTasksToday = $state<ApiFocusTaskItem[]>([]);
+	checkinsLoaded = $state(false);
+	focusTasksLoaded = $state(false);
 
 	loadingCore = $state(false);
 	loadingCoach = $state(false);
@@ -49,6 +59,10 @@ class WorkspaceStore {
 		this.forecast = null;
 		this.weekly = null;
 		this.coachInsight = null;
+		this.checkins = [];
+		this.focusTasksToday = [];
+		this.checkinsLoaded = false;
+		this.focusTasksLoaded = false;
 		this.loadedOnce = false;
 		this.consentSignal = null;
 		this.consentMessage = null;
@@ -65,11 +79,28 @@ class WorkspaceStore {
 		this.forecast = null;
 		this.weekly = null;
 		this.coachInsight = null;
+		this.checkins = [];
+		this.focusTasksToday = [];
+		this.checkinsLoaded = false;
+		this.focusTasksLoaded = false;
 		this.loadedOnce = false;
 		this.networkError = null;
 		this.consentSignal = null;
 		this.consentMessage = null;
 		this.coachConsentSignal = null;
+	}
+
+	upsertLocalCheckin(item: ApiCheckinItem) {
+		const next = [...this.checkins.filter((c) => c.checkin_date !== item.checkin_date), item].sort(
+			(a, b) => a.checkin_date.localeCompare(b.checkin_date)
+		);
+		this.checkins = next;
+		this.checkinsLoaded = true;
+	}
+
+	setLocalFocusTasks(tasks: ApiFocusTaskItem[]) {
+		this.focusTasksToday = tasks;
+		this.focusTasksLoaded = true;
 	}
 
 	syncUser(nextUserId: string | null) {
@@ -90,13 +121,18 @@ class WorkspaceStore {
 		this.networkError = null;
 
 		const run = (async () => {
-			const [dashRes, questsRes, dnaRes, forecastRes, weeklyRes] = await Promise.allSettled([
-				fetchDashboardToday(),
-				fetchQuestsToday(),
-				fetchFocusDna(),
-				fetchBurnoutForecast(),
-				fetchWeeklyReflection()
-			]);
+			const todayIso = localDateKey();
+			const fromIso = addIsoDays(todayIso, -13);
+			const [dashRes, questsRes, dnaRes, forecastRes, weeklyRes, checkinsRes, tasksRes] =
+				await Promise.allSettled([
+					fetchDashboardToday(),
+					fetchQuestsToday(),
+					fetchFocusDna(),
+					fetchBurnoutForecast(),
+					fetchWeeklyReflection(),
+					fetchCheckins({ from: fromIso, to: todayIso }),
+					fetchFocusTasks(todayIso)
+				]);
 
 			// Abaikan hasil lama bila sesi berubah di tengah jalan
 			if (this.userId !== userId) return;
@@ -136,6 +172,18 @@ class WorkspaceStore {
 
 			if (weeklyRes.status === 'fulfilled') {
 				this.weekly = weeklyRes.value;
+			}
+
+			if (checkinsRes.status === 'fulfilled') {
+				this.checkins = [...checkinsRes.value.checkins].sort((a, b) =>
+					a.checkin_date.localeCompare(b.checkin_date)
+				);
+				this.checkinsLoaded = true;
+			}
+
+			if (tasksRes.status === 'fulfilled') {
+				this.focusTasksToday = tasksRes.value.tasks;
+				this.focusTasksLoaded = true;
 			}
 
 			this.loadedOnce = true;

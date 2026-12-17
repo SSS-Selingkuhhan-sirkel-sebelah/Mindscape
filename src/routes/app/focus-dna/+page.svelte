@@ -5,7 +5,6 @@
 	import { page } from '$app/state';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
-	import DataProgressChip from '#lib/components/ui/DataProgressChip.svelte';
 	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -80,7 +79,7 @@
 
 	let acceptedTimes = $state<string[]>([]);
 	let scheduleStorageKey = $state<string | null>(null);
-	let rhythmMode = $state<'live' | 'baseline'>('baseline');
+	let rhythmMode = $state<'live' | 'baseline'>('live');
 	const currentHour = new Date().getHours();
 
 	function formatHourList(hours: number[] | undefined): string | null {
@@ -162,46 +161,22 @@
 	});
 
 	const isQaLearning = $derived(qaState === 'learning');
-	const isLiveCollectingDna = $derived(
-		Boolean(
-			auth.isAuthenticated &&
-			focusDna &&
-			(focusDna.status === 'belum_ada_data' || focusDna.status === 'belum_cukup_data')
-		)
-	);
 	const isUnder5Days = $derived(
 		isQaLearning ||
 			(isPersonal && focusDna?.status !== 'siap') ||
 			(!auth.isAuthenticated && baselineStatus.activeDays < 3)
 	);
-	const isFocusPreview = $derived(
-		isPersonal && isUnder5Days && !loadError && !consentBlockedSignal
-	);
-	const focusReasonText = $derived.by(() => {
-		if (!focusDna || focusDna.status === 'siap') return '';
-		if (focusDna.reason === 'hari_aktif_kurang') {
-			return `Butuh ${focusDna.min_active_days ?? 3} hari aktif; sekarang ${focusDna.active_days} hari.`;
-		}
-		if (focusDna.reason === 'variasi_jam_kurang') {
-			return 'Butuh variasi jam fokus minimal 2 jam berbeda.';
-		}
-		if (focusDna.reason === 'fitur_tidak_tersedia') {
-			return 'Sinyal fokus belum cukup. Aktifkan izin dan lanjutkan sesi Focus Room.';
-		}
-		return 'Data Focus Room belum cukup untuk membentuk ritme personal.';
-	});
-	const canUseDemoVisuals = $derived(canUseDemo || isFocusPreview);
+	// Akun pribadi hanya memakai datanya sendiri mulai hari ke-1 (tidak mencampur visual demo).
+	const canUseDemoVisuals = $derived(canUseDemo);
 
 	const activeDaysCount = $derived.by(() => {
 		if (qaState === 'learning') return Math.min(baselineStatus.activeDays, 3);
-		if (focusDna && auth.isAuthenticated) return focusDna.active_days;
-		if (isPersonal) return 0;
+		if (focusDna && auth.isAuthenticated) {
+			return Math.max(focusDna.active_days, productiveTime.historyDays.length);
+		}
+		if (isPersonal) return productiveTime.historyDays.length;
 		return isUnder5Days ? Math.min(baselineStatus.activeDays, 3) : TODAY_SUMMARY.activeDays;
 	});
-
-	const minActiveDays = $derived(
-		auth.isAuthenticated && focusDna ? Math.max(1, focusDna.min_active_days || 3) : 3
-	);
 
 	const confidenceLevel = $derived.by<ConfidenceLevel>(() => {
 		if (isUnder5Days) return 'rendah';
@@ -236,25 +211,47 @@
 	);
 	const liveDistractionRate = $derived(remoteToday?.distraction_rate ?? null);
 
+	const liveGoldenHours = $derived(
+		productiveTime.todayHourlyBlocks
+			.filter((b) => (b.activeSeconds ?? 0) > 0 || (b.completedSessions ?? 0) > 0)
+			.sort((a, b) => b.score - a.score)
+			.slice(0, 2)
+			.map((b) => b.hour)
+	);
+	const liveSlumpHours = $derived(
+		productiveTime.todayHourlyBlocks.filter((b) => b.zone === 'lesu').map((b) => b.hour)
+	);
+
 	const goldenWindowLabel = $derived(
 		formatHourList(focusDna?.golden_hours) ??
 			remoteRhythm?.productive_window?.label ??
+			formatHourList(liveGoldenHours) ??
 			(canUseDemoVisuals ? TODAY_SUMMARY.goldenWindow : '—')
 	);
 
 	const sluggishWindowLabel = $derived(
 		formatHourList(focusDna?.sluggish_hours) ??
 			remoteRhythm?.distraction_window?.label ??
-			(canUseDemoVisuals ? TODAY_SUMMARY.slumpWindow : '—')
+			formatHourList(liveSlumpHours) ??
+			(canUseDemoVisuals ? TODAY_SUMMARY.slumpWindow : 'Belum terdeteksi')
 	);
 
-	const optimalFocusMinutes = $derived(
-		focusDna && (focusDna.optimal_focus_minutes ?? 0) > 0
-			? Math.round(focusDna.optimal_focus_minutes as number)
-			: canUseDemoVisuals
-				? TODAY_SUMMARY.optimalDurationMin
-				: 0
-	);
+	const optimalFocusMinutes = $derived.by(() => {
+		if (focusDna && (focusDna.optimal_focus_minutes ?? 0) > 0) {
+			return Math.round(focusDna.optimal_focus_minutes as number);
+		}
+		const longestSec =
+			remoteToday?.longest_undistracted_session?.duration_seconds ??
+			remoteRhythm?.longest_undistracted_session?.duration_seconds ??
+			0;
+		if (longestSec >= 60) {
+			return Math.max(15, Math.min(60, Math.round(longestSec / 60)));
+		}
+		if (liveActiveSeconds >= 60) {
+			return Math.max(15, Math.min(45, Math.round(liveActiveSeconds / 60)));
+		}
+		return canUseDemoVisuals ? TODAY_SUMMARY.optimalDurationMin : 25;
+	});
 
 	const remoteRhythmBlocks = $derived.by<HourBlock[] | null>(() => {
 		if (!remoteRhythm || remoteRhythm.hours.length !== 24) return null;
@@ -316,7 +313,35 @@
 			}));
 		}
 		if (rhythmSchedule.length > 0) return rhythmSchedule;
-		if (isPersonal && !isFocusPreview) return [];
+		if (isPersonal) {
+			const slots: ScheduleDisplaySlot[] = [];
+			if (goldenWindowLabel !== '—') {
+				slots.push({
+					time: goldenWindowLabel,
+					title: 'Blok fokus utama di jam aktifmu',
+					difficulty: 'berat',
+					note: 'Disusun langsung dari jam dengan skor fokus terbaikmu hari ini.'
+				});
+			} else {
+				const startH = String(currentHour).padStart(2, '0');
+				const endH = String((currentHour + 1) % 24).padStart(2, '0');
+				slots.push({
+					time: `${startH}:00–${endH}:00`,
+					title: 'Blok fokus pertama hari ini',
+					difficulty: 'berat',
+					note: `Mulai sesi ${optimalFocusMinutes} menit di Focus Room untuk mencatat ritme pribadimu.`
+				});
+			}
+			if (sluggishWindowLabel.includes('–')) {
+				slots.push({
+					time: sluggishWindowLabel,
+					title: 'Jeda atau tugas ringan',
+					difficulty: 'jeda',
+					note: 'Terpantau distraksi meningkat pada jam ini — sisipkan jeda singkat.'
+				});
+			}
+			return slots;
+		}
 		const fallback = isUnder5Days ? DEFAULT_SCHEDULE_UNDER_5_DAYS : FOCUS_DNA_SCHEDULE;
 		return fallback.map((s) => ({
 			time: s.time,
@@ -331,11 +356,9 @@
 			? focusDna.schedule.note
 			: rhythmSchedule.length > 0
 				? 'Disusun dari jam produktif dan jam rawan distraksi Activity Tracking.'
-				: isPersonal && !isFocusPreview
-					? 'Jadwal personal belum tersedia. Teruskan sesi Focus Room agar pola ritmemu terbentuk.'
-					: isUnder5Days
-						? `Panduan ritme umum sambil menunggu ${minActiveDays} hari data Focus DNA pribadimu.`
-						: 'Disusun otomatis menyesuaikan Jam Emas dan Jam Lesumu.'
+				: isPersonal
+					? 'Disusun langsung dari aktivitas & jam aktif yang sudah masuk hari ini.'
+					: 'Disusun otomatis menyesuaikan Jam Emas dan Jam Lesumu.'
 	);
 
 	$effect(() => {
@@ -493,14 +516,12 @@
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">
-			{#if !loading && (isFocusPreview || isLiveCollectingDna)}
-				<DataProgressChip
-					current={activeDaysCount}
-					target={minActiveDays}
-					ctaHref={resolve('/app/focus')}
-					ctaLabel="Mulai Focus Room"
-					detail={`${focusReasonText || `Ritme personal aktif setelah ${minActiveDays} hari data terkumpul.`}`}
-				/>
+			{#if !loading}
+				<span
+					class="font-metric inline-flex items-center gap-1.5 rounded-full border border-teal/35 bg-teal-subtle px-3 py-1 text-xs font-medium text-teal"
+				>
+					Hari ke-{Math.max(1, activeDaysCount)} · Aktif mulai hari ini
+				</span>
 			{/if}
 			<ConfidenceBadge level={confidenceLevel} days={activeDaysCount} />
 		</div>
@@ -740,9 +761,7 @@
 			>
 				<div class="space-y-0.5">
 					<h2 class="font-display text-headline-md font-medium text-heading">
-						{isUnder5Days && !focusDna?.schedule?.blocks?.length
-							? 'Jadwal awal sementara hari ini'
-							: 'Usulan jadwal harian'}
+						Usulan jadwal hari ini
 					</h2>
 					<p class="text-xs text-ink-2">{scheduleNote}</p>
 				</div>

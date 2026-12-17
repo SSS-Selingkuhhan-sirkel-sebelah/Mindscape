@@ -41,14 +41,18 @@
 	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import { formatNumber } from '#lib/utils/format.js';
+	import { evaluateFocusRoomPoints, tierLabel } from '#lib/utils/pointSystem.js';
 	import { demoDataAllowed } from '#lib/utils/session.js';
 	import {
 		localDateKey,
 		readFocusTasks,
 		writeFocusTasks,
 		readFocusNotes,
-		writeFocusNotes
+		writeFocusNotes,
+		readFocusSignals,
+		writeFocusSignals
 	} from '#lib/utils/focusLocal.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 	import { reveal } from '#lib/utils/reveal.js';
@@ -88,6 +92,14 @@
 		tasks =
 			savedTasks ?? (auth.isPersonalAccount ? [] : INITIAL_FOCUS_TASKS.map((t) => ({ ...t })));
 		notes = readFocusNotes(auth.user?.id ?? null);
+		const savedSignals = readFocusSignals(auth.user?.id ?? null);
+		if (savedSignals) {
+			sentWindowCount = savedSignals.sentWindowCount;
+			totalFocusWindowSec = savedSignals.activeSecondsInFocus;
+		} else {
+			sentWindowCount = 0;
+			totalFocusWindowSec = 0;
+		}
 		lastSavedTasksJson = JSON.stringify(tasks);
 		lastSavedNotes = notes;
 	});
@@ -95,7 +107,6 @@
 	$effect(() => {
 		if (!focusStorageKey) return;
 		writeFocusTasks(auth.user?.id ?? null, tasks);
-		if (!auth.isAuthenticated || !remoteTasksReady) return;
 		const snapshot = tasks.map((t, position) => ({
 			id: t.id,
 			title: t.title.trim().slice(0, 280) || 'Tugas',
@@ -103,6 +114,8 @@
 			done: t.done,
 			position
 		}));
+		workspace.setLocalFocusTasks(snapshot);
+		if (!auth.isAuthenticated || !remoteTasksReady) return;
 		const serialized = JSON.stringify(snapshot);
 		if (serialized === lastSavedTasksJson) return;
 		const expectedUserId = auth.user?.id ?? null;
@@ -173,6 +186,7 @@
 	// Status sinkronisasi POST /windows
 	let syncingWindow = $state(false);
 	let sentWindowCount = $state(0);
+	let totalFocusWindowSec = $state(0);
 	let lastSyncLabel = $state<string | null>(null);
 	let syncNotice = $state<string | null>(null);
 
@@ -192,6 +206,19 @@
 	});
 	const liveIdleRatio = $derived(
 		windowTotalTicks > 0 ? Math.min(1, Math.max(0, windowIdleTicks / windowTotalTicks)) : 0
+	);
+
+	const focusRoomPoints = $derived(
+		evaluateFocusRoomPoints({
+			tasksCount: tasks.length,
+			doneTasksCount: tasks.filter((t) => t.done).length,
+			completedSessions: productiveTime.todayCompletedSessions,
+			focusWindowCount: sentWindowCount,
+			activeSecondsInFocus: Math.max(totalFocusWindowSec, windowActiveTicks),
+			tabLeaveCount,
+			idleRatio: liveIdleRatio,
+			errorRate: liveErrorRate
+		})
 	);
 	const canFlushByDuration = $derived(windowElapsedSec >= 60);
 	const windowElapsedLabel = $derived.by(() => {
@@ -400,7 +427,17 @@
 			});
 
 			sentWindowCount += 1;
+			totalFocusWindowSec += Math.max(0, Math.round((endMs - startMs) / 1000));
 			lastSyncLabel = formatHHMM(new Date(endMs));
+			writeFocusSignals(auth.user?.id ?? null, {
+				sentWindowCount,
+				tabLeaveCount,
+				idleRatio: liveIdleRatio,
+				errorRate: liveErrorRate,
+				typingWpm: liveTypingWpm,
+				activeSecondsInFocus: totalFocusWindowSec,
+				updatedAt: new Date(endMs).toISOString()
+			});
 			resetWindowCollector(Date.now());
 
 			if (trigger === 'manual') {
@@ -564,6 +601,16 @@
 
 	function handleSessionComplete() {
 		productiveTime.recordFocusSessionComplete();
+		totalFocusWindowSec += Math.max(60, windowActiveTicks);
+		writeFocusSignals(auth.user?.id ?? null, {
+			sentWindowCount: sentWindowCount + 1,
+			tabLeaveCount,
+			idleRatio: liveIdleRatio,
+			errorRate: liveErrorRate,
+			typingWpm: liveTypingWpm,
+			activeSecondsInFocus: totalFocusWindowSec,
+			updatedAt: new Date().toISOString()
+		});
 		showMicroBreak = true;
 		if (Date.now() - windowStartMs >= WINDOW_MIN_MS) {
 			void flushWindow('complete');
@@ -815,6 +862,22 @@
 				class="flex flex-col gap-5 sm:gap-6"
 			>
 				<div class={mobileTab === 'tugas' ? 'block' : 'hidden lg:block'}>
+					<div
+						class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal/30 bg-teal-subtle/50 px-4 py-2.5 text-xs"
+					>
+						<div class="min-w-0">
+							<p class="font-semibold text-heading">
+								Poin Focus Room:
+								<span class="font-metric text-teal">
+									{focusRoomPoints.earnedPoints}/{focusRoomPoints.maxPoints} pt
+								</span>
+								<span class="font-metric ml-1 text-[11px] font-medium text-ink-2">
+									({tierLabel(focusRoomPoints.tier)})
+								</span>
+							</p>
+							<p class="truncate text-[11px] text-ink-2">{focusRoomPoints.statement}</p>
+						</div>
+					</div>
 					<TaskList bind:tasks />
 				</div>
 

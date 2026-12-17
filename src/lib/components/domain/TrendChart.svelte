@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import Card from '#lib/components/ui/Card.svelte';
 	import type { DailyMetric } from '#lib/types/domain.js';
 	import { formatNumber } from '#lib/utils/format.js';
@@ -75,6 +76,7 @@
 
 	const stressPoints = $derived(data.map((d, i) => ({ x: xPos(i), y: yPos(d.stress) })));
 	const focusPoints = $derived(data.map((d, i) => ({ x: xPos(i), y: yPos(d.focus) })));
+	const recentSheets = $derived(data.slice(-7));
 
 	const stressPath = $derived(buildSmoothPath(stressPoints));
 	const focusPath = $derived(buildSmoothPath(focusPoints));
@@ -119,7 +121,7 @@
 		const n = data.length;
 		if (!n) return [];
 		const raw = [0, Math.round((n - 1) * 0.31), Math.round((n - 1) * 0.65), n - 1];
-		const seen = new Set<number>();
+		const seen = new SvelteSet<number>();
 		return raw
 			.filter((i) => {
 				if (seen.has(i)) return false;
@@ -129,7 +131,7 @@
 			.map((i) => {
 				const daysAgo = n - 1 - i;
 				const label = daysAgo === 0 ? 'Hari Ini' : `H-${daysAgo + 1}`;
-				const anchor = i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
+				const anchor = n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
 				return { index: i, x: xPos(i), label, anchor, isToday: i === n - 1 };
 			});
 	});
@@ -144,7 +146,11 @@
 
 	const sliderValueText = $derived(
 		selected
-			? `${isTodaySelected ? 'Hari Ini' : selected.label}: stres ${selected.stress}, fokus ${selected.focus}, tidur ${formatNumber(selected.sleepHours, 1)} jam`
+			? `${isTodaySelected ? 'Hari Ini' : selected.label}: stres ${selected.stress}, fokus ${selected.focus}${
+					selected.primaryPoints != null
+						? `, poin ${selected.primaryPoints}/${selected.maxPoints ?? 100}`
+						: ''
+				}${selected.sleepHours > 0 ? `, tidur ${formatNumber(selected.sleepHours, 1)} jam` : ''}`
 			: 'Belum ada data'
 	);
 
@@ -235,7 +241,13 @@
 		onclick={handleClick}
 		onkeydown={handleKeydown}
 	>
-		<svg bind:this={svgEl} viewBox="0 0 {W} {H}" class="h-auto w-full select-none" role="img" aria-label={summaryText}>
+		<svg
+			bind:this={svgEl}
+			viewBox="0 0 {W} {H}"
+			class="h-auto w-full select-none"
+			role="img"
+			aria-label={summaryText}
+		>
 			<defs>
 				<linearGradient id="{uid}-focus-area" x1="0" y1="0" x2="0" y2="1">
 					<stop offset="0%" stop-color="var(--ocean)" stop-opacity="0.22" />
@@ -250,8 +262,22 @@
 			<!-- Gridlines Y -->
 			{#each [100, 75, 50, 25] as tick (tick)}
 				{@const ty = yPos(tick)}
-				<line x1={GRID_LEFT} y1={ty} x2={GRID_RIGHT} y2={ty} stroke="var(--border)" stroke-width="1" />
-				<text x="32" y={ty + 4} text-anchor="end" fill="var(--ink-3)" font-size="10.5" class="font-metric">
+				<line
+					x1={GRID_LEFT}
+					y1={ty}
+					x2={GRID_RIGHT}
+					y2={ty}
+					stroke="var(--border)"
+					stroke-width="1"
+				/>
+				<text
+					x="32"
+					y={ty + 4}
+					text-anchor="end"
+					fill="var(--ink-3)"
+					font-size="10.5"
+					class="font-metric"
+				>
 					{tick}
 				</text>
 			{/each}
@@ -266,7 +292,13 @@
 				stroke-width="1.4"
 				stroke-dasharray="5 4"
 			/>
-			<text x={PLOT_LEFT} y={baselineY - 7} fill="var(--ink-2)" font-size="10.5" class="font-metric">
+			<text
+				x={PLOT_LEFT}
+				y={baselineY - 7}
+				fill="var(--ink-2)"
+				font-size="10.5"
+				class="font-metric"
+			>
 				Baseline Pribadi
 			</text>
 
@@ -308,9 +340,39 @@
 				/>
 			{/if}
 
+			<!-- Titik data agar tren 1–7 hari tetap jelas terbaca -->
+			{#if data.length <= 7}
+				{#each data as d, i (d.date)}
+					{#if i !== activeIndex}
+						<circle
+							cx={xPos(i)}
+							cy={yPos(d.stress)}
+							r="3"
+							fill="var(--surface)"
+							stroke="var(--amber)"
+							stroke-width="1.75"
+						/>
+						{#if showFocus}
+							<circle
+								cx={xPos(i)}
+								cy={yPos(d.focus)}
+								r="3"
+								fill="var(--surface)"
+								stroke="var(--ocean)"
+								stroke-width="1.75"
+							/>
+						{/if}
+					{/if}
+				{/each}
+			{/if}
+
 			<!-- Penanda aktif & garis panduan vertikal -->
 			{#if selected}
-				<g style="transform: translateX({activeX.toFixed(1)}px); transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);">
+				<g
+					style="transform: translateX({activeX.toFixed(
+						1
+					)}px); transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);"
+				>
 					<line
 						x1="0"
 						y1={PLOT_TOP}
@@ -344,7 +406,9 @@
 
 				<!-- Chip melayang aktif -->
 				<g
-					style="transform: translate({pillX.toFixed(1)}px, {pillY.toFixed(1)}px); transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);"
+					style="transform: translate({pillX.toFixed(1)}px, {pillY.toFixed(
+						1
+					)}px); transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);"
 					class="pointer-events-none"
 				>
 					<rect
@@ -390,14 +454,55 @@
 	{#if selected}
 		<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2">
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-				<span class="font-semibold text-heading">{isTodaySelected ? `Hari Ini (${selected.label})` : selected.label}</span>
-				<span class="font-metric">Tidur {formatNumber(selected.sleepHours, 1)} jam</span>
+				<span class="font-semibold text-heading">
+					{isTodaySelected ? `Hari Ini (${selected.label})` : selected.label}
+				</span>
+				{#if selected.primaryPoints != null}
+					<span
+						class="font-metric rounded-full border border-teal/35 bg-teal-subtle px-2 py-0.5 text-[11px] font-semibold text-teal"
+					>
+						Poin {selected.primaryPoints}/{selected.maxPoints ?? 100}
+					</span>
+				{/if}
+				{#if selected.sleepHours > 0}
+					<span class="font-metric">Tidur {formatNumber(selected.sleepHours, 1)} jam</span>
+				{/if}
 				<span class="font-metric text-ink-3">Baseline {baseline}</span>
 				{#if selected.isEpisode}
 					<span class="font-medium text-amber-ink">· Beban naik</span>
 				{/if}
 			</div>
 			<span class="text-[11px] text-ink-3">Geser titik atau gunakan panah ← →</span>
+		</div>
+	{/if}
+
+	{#if recentSheets.length > 0}
+		<div class="flex flex-wrap items-center gap-1.5 border-t border-border/80 pt-3">
+			<span class="mr-1 text-[11px] font-medium text-ink-3">Sheet harian:</span>
+			{#each recentSheets as sheet, idx (sheet.date)}
+				{@const globalIdx = data.length - recentSheets.length + idx}
+				{@const isTodaySheet = globalIdx === data.length - 1}
+				{@const isActiveSheet = globalIdx === activeIndex}
+				<button
+					type="button"
+					onclick={() => {
+						pinnedIndex = globalIdx;
+						hoverIndex = null;
+					}}
+					class="font-metric inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors {isActiveSheet
+						? 'border-ocean bg-subtle font-semibold text-heading'
+						: isTodaySheet
+							? 'border-teal/40 bg-teal-subtle/70 font-semibold text-teal hover:border-teal'
+							: 'border-border bg-canvas text-ink-2 hover:border-border-strong hover:text-heading'}"
+				>
+					<span>{isTodaySheet ? 'Hari Ini' : sheet.label}</span>
+					<span class="opacity-75">
+						{sheet.primaryPoints != null
+							? `${sheet.primaryPoints}/${sheet.maxPoints ?? 100} pt`
+							: `${sheet.stress}/${sheet.focus}`}
+					</span>
+				</button>
+			{/each}
 		</div>
 	{/if}
 

@@ -1,7 +1,9 @@
 <script lang="ts">
+	/* eslint-disable svelte/no-navigation-without-resolve */
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import {
 		Phone,
 		Copy,
@@ -23,6 +25,7 @@
 	import { HELP_RESOURCES } from '#lib/mock/features.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { safetyStore } from '#lib/stores/safety.svelte.js';
+	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 	import { reveal } from '#lib/utils/reveal.js';
@@ -76,10 +79,17 @@
 	async function handleAcknowledge() {
 		const ok = await safetyStore.acknowledge();
 		if (ok) {
-			toast.push('Ruang bantuan ditutup. Langkah harianmu tersedia lagi kapan pun kamu siap.', 'teal');
-			await goto('/app');
+			toast.push(
+				'Ruang bantuan ditutup. Langkah harianmu tersedia lagi kapan pun kamu siap.',
+				'teal'
+			);
+			workspace.invalidate();
+			await goto(resolve('/app'));
 		} else {
-			toast.push('Belum berhasil memperbarui status di server. Coba lagi sebentar atau kembali ke Ringkasan.', 'amber');
+			toast.push(
+				'Belum berhasil memperbarui status di server. Coba lagi sebentar atau kembali ke Ringkasan.',
+				'amber'
+			);
 		}
 	}
 
@@ -148,6 +158,8 @@
 	}
 </script>
 
+/* eslint-disable svelte/no-navigation-without-resolve */
+
 <svelte:head>
 	<title>Layanan Bantuan · Mindscape</title>
 </svelte:head>
@@ -159,7 +171,7 @@
 		<div class="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-8">
 			<BrandMark href="/" />
 			<a
-				href="/app"
+				href={resolve('/app')}
 				class="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-2 transition-colors duration-[var(--dur-state)] hover:bg-subtle hover:text-heading"
 			>
 				<ArrowLeft class="size-4" aria-hidden="true" />
@@ -181,7 +193,9 @@
 					<Eyebrow tone="teal">Dukungan &amp; bantuan</Eyebrow>
 				</div>
 
-				<h1 class="font-display text-display-mobile font-semibold text-heading sm:text-[34px] sm:leading-[40px]">
+				<h1
+					class="font-display text-display-mobile font-semibold text-heading sm:text-[34px] sm:leading-[40px]"
+				>
 					Kamu tidak harus menghadapi ini <AccentText class="!text-teal">sendirian.</AccentText>
 				</h1>
 
@@ -201,11 +215,13 @@
 						<ShieldCheck class="mt-0.5 size-5 shrink-0 text-teal" aria-hidden="true" />
 						<div class="space-y-1">
 							<h2 class="text-sm font-semibold text-heading">
-								{safetyStore.status?.title || 'Langkah harian dijeda sementara untuk memberimu ruang tenang'}
+								{safetyStore.status?.title ||
+									'Langkah harian dijeda sementara untuk memberimu ruang tenang'}
 							</h2>
 							<p class="text-xs leading-relaxed text-ink-2">
-								Selama ruang bantuan ini aktif, semua langkah ringan dan saran otomatis dihentikan sementara agar kamu bisa
-								beristirahat tanpa tekanan. Tidak ada yang perlu dikejar sekarang.
+								Selama ruang bantuan ini aktif, semua langkah ringan dan saran otomatis dihentikan
+								sementara agar kamu bisa beristirahat tanpa tekanan. Tidak ada yang perlu dikejar
+								sekarang.
 							</p>
 						</div>
 					</div>
@@ -266,12 +282,16 @@
 						<span class="text-sm font-semibold text-teal">
 							{HELP_RESOURCES.hotline.name}
 						</span>
-						<span class="font-metric rounded-full border border-teal/35 bg-surface/80 px-2.5 py-0.5 text-[11px] font-medium text-teal">
+						<span
+							class="font-metric rounded-full border border-teal/35 bg-surface/80 px-2.5 py-0.5 text-[11px] font-medium text-teal"
+						>
 							{HELP_RESOURCES.hotline.hours}
 						</span>
 					</div>
 
-					<div class="font-metric relative z-10 text-[32px] leading-tight font-semibold text-heading sm:text-[38px]">
+					<div
+						class="font-metric relative z-10 text-[32px] leading-tight font-semibold text-heading sm:text-[38px]"
+					>
 						{HELP_RESOURCES.hotline.numberDisplay}
 					</div>
 
@@ -280,9 +300,16 @@
 					</p>
 
 					<div class="relative z-10 flex flex-wrap items-center gap-2.5 pt-1">
-						<Button href={HELP_RESOURCES.hotline.telHref} variant="deep" shape="pill" size="lg" icon={Phone}>
+						<Button
+							href={HELP_RESOURCES.hotline.telHref}
+							variant="deep"
+							shape="pill"
+							size="lg"
+							icon={Phone}
+						>
 							Hubungi {HELP_RESOURCES.hotline.numberDisplay}
 						</Button>
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 						<a
 							href={HELP_RESOURCES.hotline.webHref}
 							target="_blank"
@@ -305,7 +332,10 @@
 				</section>
 
 				<!-- Hotline Kesehatan Resmi Indonesia Lainnya -->
-				<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2" aria-label="Hotline kesehatan resmi Indonesia lainnya">
+				<div
+					class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+					aria-label="Hotline kesehatan resmi Indonesia lainnya"
+				>
 					{#each HELP_RESOURCES.additionalHotlines as item (item.id)}
 						<a
 							href={item.telHref}
@@ -339,6 +369,7 @@
 							{#each supplementaryChannels as ch, idx (`${ch.name}-${ch.contact}-${idx}`)}
 								{@const link = resolveChannelHref(ch.contact)}
 								{#if link}
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 									<a
 										href={link.href}
 										target={link.external ? '_blank' : undefined}
@@ -354,7 +385,9 @@
 											{/if}
 										</div>
 										{#if ch.contact}
-											<span class="font-metric text-sm font-semibold text-teal group-hover:underline">
+											<span
+												class="font-metric text-sm font-semibold text-teal group-hover:underline"
+											>
 												{ch.contact}
 											</span>
 										{/if}
@@ -363,7 +396,9 @@
 										{/if}
 									</a>
 								{:else}
-									<div class="flex flex-col justify-between gap-1.5 rounded-xl border border-border bg-surface p-3.5">
+									<div
+										class="flex flex-col justify-between gap-1.5 rounded-xl border border-border bg-surface p-3.5"
+									>
 										<span class="text-xs font-semibold text-heading">{ch.name}</span>
 										{#if ch.contact}
 											<span class="font-metric text-sm font-semibold text-teal">{ch.contact}</span>
@@ -380,7 +415,10 @@
 			</div>
 
 			<!-- Panduan Napas Opsional yang Sangat Tenang -->
-			<section aria-label="Panduan napas singkat opsional" class="rounded-2xl border border-border bg-canvas">
+			<section
+				aria-label="Panduan napas singkat opsional"
+				class="rounded-2xl border border-border bg-canvas"
+			>
 				<button
 					type="button"
 					aria-expanded={breathOpen}
@@ -390,9 +428,13 @@
 				>
 					<span class="flex items-center gap-2.5">
 						<Wind class="size-4 shrink-0 text-teal" aria-hidden="true" />
-						<span class="text-sm font-semibold text-heading">Ingin menarik napas perlahan sejenak?</span>
+						<span class="text-sm font-semibold text-heading">
+							Ingin menarik napas perlahan sejenak?
+						</span>
 					</span>
-					<span class="rounded-full border border-teal/40 bg-teal-subtle px-3 py-1 text-xs font-medium text-teal">
+					<span
+						class="rounded-full border border-teal/40 bg-teal-subtle px-3 py-1 text-xs font-medium text-teal"
+					>
 						{breathOpen ? 'Tutup' : 'Opsional'}
 					</span>
 				</button>
@@ -443,7 +485,9 @@
 				aria-label="Langkah kecil yang bisa dilakukan"
 				class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5"
 			>
-				<h2 class="text-base font-semibold text-heading">Langkah kecil yang bisa kamu lakukan sekarang</h2>
+				<h2 class="text-base font-semibold text-heading">
+					Langkah kecil yang bisa kamu lakukan sekarang
+				</h2>
 				<ul class="flex flex-col gap-2.5">
 					{#each HELP_RESOURCES.steps as step (step.title)}
 						<li class="flex items-start gap-2.5 text-sm leading-relaxed text-ink-2">
@@ -462,9 +506,11 @@
 				class="flex flex-col gap-4 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between"
 			>
 				<p class="max-w-xs text-xs leading-relaxed text-ink-3">
-					Selama layar bantuan ini aktif, semua langkah ringan dan saran otomatis dihentikan sementara.
+					{safetyStore.active
+						? 'Selama layar bantuan ini aktif, semua langkah ringan dan saran otomatis dihentikan sementara.'
+						: 'Ruang bantuan selalu bisa dibuka. Langkah harian tetap berjalan normal saat tidak ada mode bantuan aktif.'}
 				</p>
-				<Button href="/app" variant="outline" shape="pill">Kembali ke Ringkasan</Button>
+				<Button href={resolve('/app')} variant="outline" shape="pill">Kembali ke Ringkasan</Button>
 			</footer>
 		</article>
 	</main>

@@ -86,7 +86,8 @@ export const MICRO_BREAKS: MicroBreakItem[] = [
 		title: 'Napas tenang 1 menit',
 		durationSec: 60,
 		durationLabel: '1 menit',
-		instruction: 'Tarik napas perlahan 4 hitungan, tahan 2 hitungan, hembuskan 6 hitungan. Ulangi dengan bahu rileks.',
+		instruction:
+			'Tarik napas perlahan 4 hitungan, tahan 2 hitungan, hembuskan 6 hitungan. Ulangi dengan bahu rileks.',
 		why: 'Dipilih untuk menurunkan ketegangan ringan saat skor stres di atas baseline.'
 	},
 	{
@@ -94,7 +95,8 @@ export const MICRO_BREAKS: MicroBreakItem[] = [
 		title: 'Istirahat mata 20-20-20',
 		durationSec: 20,
 		durationLabel: '20 detik',
-		instruction: 'Alihkan pandangan ke objek berjarak sekitar 6 meter di luar layar selama 20 detik, lalu berkedip perlahan.',
+		instruction:
+			'Alihkan pandangan ke objek berjarak sekitar 6 meter di luar layar selama 20 detik, lalu berkedip perlahan.',
 		why: 'Mengurangi kelelahan visual setelah sesi layar panjang di Focus Room.'
 	},
 	{
@@ -102,15 +104,17 @@ export const MICRO_BREAKS: MicroBreakItem[] = [
 		title: 'Regangan bahu & leher',
 		durationSec: 45,
 		durationLabel: '45 detik',
-		instruction: 'Putar bahu perlahan ke belakang 5 kali, miringkan kepala ke kanan lalu kiri masing-masing 10 detik tanpa memaksa.',
-		why: 'Membantu melepas ketegangan fisik setelah screen time panjang di depan layar.'
+		instruction:
+			'Putar bahu perlahan ke belakang 5 kali, miringkan kepala ke kanan lalu kiri masing-masing 10 detik tanpa memaksa.',
+		why: 'Membantu melepas ketegangan fisik setelah waktu lama di depan layar.'
 	},
 	{
 		id: 'refleksi',
 		title: 'Pertanyaan reflektif singkat',
 		durationSec: 30,
 		durationLabel: '30 detik',
-		instruction: 'Dari semua tugas hari ini, mana satu hal yang paling wajar ditunda ke besok tanpa rasa bersalah?',
+		instruction:
+			'Dari semua tugas hari ini, mana satu hal yang paling wajar ditunda ke besok tanpa rasa bersalah?',
 		why: 'Meringankan beban kognitif saat daftar tugas terasa menumpuk.'
 	}
 ];

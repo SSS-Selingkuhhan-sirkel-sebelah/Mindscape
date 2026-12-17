@@ -24,16 +24,30 @@
 		class: className = ''
 	}: Props = $props();
 
+	const id = $props.id();
+	let root: HTMLDivElement | undefined = $state();
 	let open = $state(false);
+
+	function handleWindowClick(event: MouseEvent) {
+		if (!open || !root) return;
+		if (!root.contains(event.target as Node)) open = false;
+	}
+
+	function handleWindowKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape') open = false;
+	}
 	const pct = $derived(
 		Math.min(100, Math.max(0, Math.round((current / Math.max(1, target)) * 100)))
 	);
 </script>
 
-<div class="relative {className}">
+<svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
+
+<div bind:this={root} class="relative {className}">
 	<button
 		type="button"
 		aria-expanded={open}
+		aria-controls="{id}-panel"
 		onclick={() => (open = !open)}
 		class="press inline-flex min-h-8 items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-[11px] font-medium text-ink-2 transition-colors duration-[var(--dur-state)] hover:border-border-strong hover:text-heading"
 	>

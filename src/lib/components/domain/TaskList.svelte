@@ -58,6 +58,9 @@
 	}
 
 	function remove(id: string) {
+		const task = tasks.find((t) => t.id === id);
+		if (!task) return;
+		if (!window.confirm(`Hapus tugas "${task.title}"?`)) return;
 		tasks = tasks.filter((t) => t.id !== id);
 	}
 
@@ -78,7 +81,10 @@
 	</div>
 
 	{#if tasks.length === 0}
-		<EmptyState title="Belum ada tugas" body="Tambahkan satu tugas kecil agar fokusmu tetap terarah." />
+		<EmptyState
+			title="Belum ada tugas"
+			body="Tambahkan satu tugas kecil agar fokusmu tetap terarah."
+		/>
 	{:else}
 		<ul class="flex flex-col gap-2">
 			{#each tasks as task, i (task.id)}
@@ -153,7 +159,8 @@
 						</div>
 
 						<span
-							class="rounded-full border px-2.5 py-0.5 text-xs font-medium {task.category === 'berat'
+							class="rounded-full border px-2.5 py-0.5 text-xs font-medium {task.category ===
+							'berat'
 								? 'border-border bg-subtle text-ocean'
 								: 'border-border bg-canvas text-ink-2'}"
 						>
@@ -192,12 +199,17 @@
 				class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus:border-ocean focus:outline-none"
 			/>
 			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="inline-flex items-center gap-1 rounded-full border border-border bg-surface p-0.5" role="group" aria-label="Beban tugas">
+				<div
+					class="inline-flex items-center gap-1 rounded-full border border-border bg-surface p-0.5"
+					role="group"
+					aria-label="Beban tugas"
+				>
 					<button
 						type="button"
 						aria-pressed={category === 'berat'}
 						onclick={() => (category = 'berat')}
-						class="rounded-full px-3 py-1 text-xs font-medium transition-colors duration-[var(--dur-state)] {category === 'berat'
+						class="rounded-full px-3 py-1 text-xs font-medium transition-colors duration-[var(--dur-state)] {category ===
+						'berat'
 							? 'bg-subtle text-ocean'
 							: 'text-ink-3 hover:text-ink'}"
 					>
@@ -207,7 +219,8 @@
 						type="button"
 						aria-pressed={category === 'ringan'}
 						onclick={() => (category = 'ringan')}
-						class="rounded-full px-3 py-1 text-xs font-medium transition-colors duration-[var(--dur-state)] {category === 'ringan'
+						class="rounded-full px-3 py-1 text-xs font-medium transition-colors duration-[var(--dur-state)] {category ===
+						'ringan'
 							? 'bg-subtle text-heading'
 							: 'text-ink-3 hover:text-ink'}"
 					>
@@ -225,7 +238,13 @@
 						<X class="size-3.5" aria-hidden="true" />
 						Batal
 					</button>
-					<Button type="submit" variant="deep" shape="pill" disabled={!draft.trim()} class="!min-h-9 !px-4 !text-xs">
+					<Button
+						type="submit"
+						variant="deep"
+						shape="pill"
+						disabled={!draft.trim()}
+						class="!min-h-9 !px-4 !text-xs"
+					>
 						Tambah
 					</Button>
 				</div>

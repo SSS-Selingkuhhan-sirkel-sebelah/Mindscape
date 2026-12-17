@@ -8,6 +8,7 @@
 		GripVertical,
 		Lock,
 		Maximize2,
+		RefreshCw,
 		Minus,
 		Moon,
 		RotateCcw,
@@ -17,6 +18,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import MoodSelector from '#lib/components/ui/MoodSelector.svelte';
 	import TagChip from '#lib/components/ui/TagChip.svelte';
 	import { isApiError } from '#lib/api/client.js';
@@ -104,7 +106,7 @@
 	const isDemoMode = $derived(auth.isDemoAccount);
 	const isGuestMode = $derived(auth.isGuest);
 
-	let mood = $state<number>(3);
+	let mood = $state<number>(0);
 	let energy = $state<number>(3);
 	let subjectiveStress = $state<number>(3);
 	let stressSlider = $state<number>(3);
@@ -129,6 +131,7 @@
 	let loadingRemote = $state(false);
 	let consentBlocked = $state(false);
 	let consentMessage = $state<string | null>(null);
+	let historyError = $state<string | null>(null);
 
 	// Form hanya boleh diisi setelah identitas final. Mencegah nilai demo terkirim ke akun asli.
 	$effect(() => {
@@ -142,7 +145,7 @@
 		note = '';
 
 		if (auth.sessionMode === 'account') {
-			mood = 3;
+			mood = 0;
 			energy = 3;
 			subjectiveStress = 3;
 			stressSlider = 3;
@@ -191,7 +194,17 @@
 	);
 
 	async function refreshServerHistory(syncTodayForm = false): Promise<void> {
-		const res = await fetchCheckins();
+		const expectedUserId = auth.user?.id ?? null;
+		let res: Awaited<ReturnType<typeof fetchCheckins>>;
+		try {
+			res = await fetchCheckins();
+			historyError = null;
+		} catch (err) {
+			if ((auth.user?.id ?? null) !== expectedUserId) return;
+			historyError = isApiError(err) ? err.message : 'Gagal memuat riwayat check-in. Coba lagi.';
+			return;
+		}
+		if ((auth.user?.id ?? null) !== expectedUserId) return;
 		const todayIso = res.to || getLocalTodayIso();
 		serverTodayIso = todayIso;
 
@@ -238,10 +251,12 @@
 	async function hydrateAndLoad() {
 		await auth.hydrate();
 		if (!auth.isAuthenticated) return;
+		const expectedUserId = auth.user?.id ?? null;
 
 		loadingRemote = true;
 		consentBlocked = false;
 		consentMessage = null;
+		historyError = null;
 
 		const [tagsRes, checkinsRes] = await Promise.allSettled([fetchActivityTags(), fetchCheckins()]);
 
@@ -253,6 +268,11 @@
 			selectedTags = selectedTags
 				.map((t) => (validCodes.has(t) ? t : labelToCode.get(t.toLowerCase())))
 				.filter((t): t is string => Boolean(t));
+		}
+
+		if ((auth.user?.id ?? null) !== expectedUserId) {
+			loadingRemote = false;
+			return;
 		}
 
 		if (checkinsRes.status === 'fulfilled') {
@@ -306,6 +326,10 @@
 		) {
 			consentBlocked = true;
 			consentMessage = checkinsRes.reason.message;
+		} else {
+			historyError = isApiError(checkinsRes.reason)
+				? checkinsRes.reason.message
+				: 'Gagal memuat riwayat check-in. Coba lagi.';
 		}
 
 		loadingRemote = false;
@@ -477,6 +501,7 @@
 		}
 		let diffMin = wake - bed;
 		if (diffMin <= 0) diffMin += 24 * 60;
+		diffMin = Math.max(60, Math.min(18 * 60, diffMin));
 
 		const h = Math.floor(diffMin / 60);
 		const m = diffMin % 60;
@@ -1074,6 +1099,7 @@
 				shape="pill"
 				size="lg"
 				loading={saving}
+				disabled={loadingRemote && isPersonalMode}
 				icon={Check}
 				class="w-full sm:w-auto sm:px-7"
 			>
@@ -1088,7 +1114,7 @@
 		aria-label="Riwayat 7 Hari Terakhir"
 		style:left={winPos ? `${winPos.x}px` : undefined}
 		style:top={winPos ? `${winPos.y}px` : undefined}
-		class="fixed z-40 flex flex-col overflow-hidden rounded-2xl border glass transition-[box-shadow,border-color] duration-200 print:static print:w-full print:shadow-none {winPos
+		class="fixed z-40 flex flex-col overflow-hidden rounded-2xl border glass transition-[box-shadow,border-color] duration-200 max-sm:static max-sm:mt-4 max-sm:w-full max-sm:max-w-none print:static print:w-full print:shadow-none {winPos
 			? ''
 			: 'top-16 right-3 sm:top-5 sm:right-6'} {winMinimized
 			? 'w-auto max-w-[calc(100vw-1.5rem)]'
@@ -1160,7 +1186,26 @@
 				transition:slide={{ duration: motionSafe(DURATION.drawer), easing: cubicOut }}
 				class="flex max-h-[min(68dvh,500px)] flex-col gap-3.5 overflow-y-auto p-4"
 			>
-				{#if displayHistory.length === 0}
+				{#if loadingRemote && !serverHistory}
+					<div class="space-y-2 rounded-xl border border-border bg-canvas/70 p-3" aria-busy="true">
+						<Skeleton lines={4} label="Memuat riwayat check-in" />
+					</div>
+				{:else if historyError}
+					<div
+						class="space-y-2 rounded-xl border border-amber/40 bg-amber-tint/50 p-3 text-xs text-ink-2"
+					>
+						<p>{historyError}</p>
+						<Button
+							variant="outline"
+							shape="pill"
+							size="md"
+							icon={RefreshCw}
+							onclick={() => void refreshServerHistory(true)}
+						>
+							Coba lagi
+						</Button>
+					</div>
+				{:else if displayHistory.length === 0}
 					<p
 						class="rounded-xl border border-border bg-canvas/70 px-3.5 py-4 text-center text-xs leading-relaxed text-ink-2"
 					>

@@ -211,7 +211,10 @@
 	</svg>
 
 	<!-- Pita gelombang lembut di dasar panel -->
-	<div class="pointer-events-none absolute inset-x-0 bottom-0 h-32 opacity-85 sm:h-36" aria-hidden="true">
+	<div
+		class="pointer-events-none absolute inset-x-0 bottom-0 h-32 opacity-85 sm:h-36"
+		aria-hidden="true"
+	>
 		<WaveArt variant="strip" marker={null} />
 	</div>
 
@@ -240,12 +243,19 @@
 				class="anim-water-ripple-2 pointer-events-none absolute inset-3 rounded-full border border-[#38BDF8]/55"
 			></span>
 		{/if}
-		<RingTimer progress={ringProgress} running={status === 'running'} size={258} class="!h-auto aspect-square !w-full">
+		<RingTimer
+			progress={ringProgress}
+			running={status === 'running'}
+			size={258}
+			class="!h-auto aspect-square !w-full"
+		>
 			<button
 				type="button"
 				disabled={status === 'running'}
 				onclick={toggleCustomEditor}
-				title={status === 'running' ? 'Tahan sesi untuk mengubah durasi' : 'Klik untuk ubah durasi custom'}
+				title={status === 'running'
+					? 'Tahan sesi untuk mengubah durasi'
+					: 'Klik untuk ubah durasi custom'}
 				class="font-metric rounded-xl px-2 text-[52px] leading-none font-semibold tracking-tight text-white transition-opacity duration-[var(--dur-state)] hover:opacity-85 disabled:cursor-default disabled:hover:opacity-100 sm:text-[68px]"
 				aria-live="off"
 			>
@@ -315,8 +325,12 @@
 					<Minus class="size-3.5" aria-hidden="true" />
 				</button>
 
-				<label for="custom-timer-minutes" class="sr-only">Durasi kustom dalam menit (1 sampai 180)</label>
-				<div class="flex items-center gap-1.5 rounded-full border border-white/25 bg-black/20 px-3 py-1">
+				<label for="custom-timer-minutes" class="sr-only">
+					Durasi kustom dalam menit (1 sampai 180)
+				</label>
+				<div
+					class="flex items-center gap-1.5 rounded-full border border-white/25 bg-black/20 px-3 py-1"
+				>
 					<input
 						id="custom-timer-minutes"
 						type="number"
@@ -350,7 +364,9 @@
 	</div>
 
 	<!-- Tombol aksi pill bergaya Stitch -->
-	<div class="relative z-10 grid w-full max-w-[340px] grid-cols-2 items-center gap-3 pt-1 sm:flex sm:w-auto sm:max-w-none sm:justify-center">
+	<div
+		class="relative z-10 grid w-full max-w-[340px] grid-cols-2 items-center gap-3 pt-1 sm:flex sm:w-auto sm:max-w-none sm:justify-center"
+	>
 		{#if status === 'running'}
 			<button
 				type="button"
@@ -402,15 +418,6 @@
 				<Play class="size-4" aria-hidden="true" />
 				<span>{status === 'done' ? 'Mulai sesi baru' : 'Mulai sesi'}</span>
 			</button>
-			{#if status !== 'done'}
-				<button
-					type="button"
-					onclick={() => finish(false)}
-					class="timer-secondary-btn press inline-flex min-h-11 items-center justify-center rounded-full px-6 py-2.5 text-sm font-semibold transition-colors duration-[var(--dur-state)] sm:px-7 {status === 'idle' && !hasElapsed ? 'opacity-75' : ''}"
-				>
-					Selesai sesi
-				</button>
-			{/if}
 		{/if}
 	</div>
 </DeepPanel>

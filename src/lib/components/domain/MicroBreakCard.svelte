@@ -20,24 +20,33 @@
 	import type { QuestAction, QuestItem, QuestStatus } from '#lib/api/coach.js';
 	import { MICRO_BREAKS, type MicroBreakItem } from '#lib/mock/should.js';
 	import { ambient } from '#lib/stores/ambient.svelte.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { calmModal } from '#lib/stores/calm.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { readCompletedSteps, writeCompletedSteps } from '#lib/utils/focusLocal.js';
 
 	type Props = {
 		/** banner = panggung editorial 2-kolom di Dashboard; compact = kartu ringkas di Focus Room */
 		layout?: 'compact' | 'banner';
 		/** Quest harian nyata dari `GET /quests/today` */
 		remoteQuests?: QuestItem[];
+		remoteLoaded?: boolean;
+		onReload?: () => Promise<void> | void;
 		/** Dijeda sementara karena mode ruang bantuan aktif (`paused_by_safety`) */
 		pausedBySafety?: boolean;
 		/** Handler aksi quest ke server (`mulai`, `selesai`, `nanti`, `lewati`) */
-		onQuestRespond?: (logId: string, action: QuestAction) => Promise<void> | void;
+		onQuestRespond?: (
+			logId: string,
+			action: QuestAction
+		) => Promise<boolean | void> | boolean | void;
 		class?: string;
 	};
 
 	let {
 		layout = 'compact',
 		remoteQuests,
+		remoteLoaded = false,
+		onReload,
 		pausedBySafety = false,
 		onQuestRespond,
 		class: className = ''
@@ -169,9 +178,12 @@
 	let elapsedSec = $state(0);
 	let completedKeys = $state<string[]>([]);
 	let localRemoteStatuses = $state<Record<string, QuestStatus>>({});
+	let respondingKey = $state<string | null>(null);
+	let stepsStorageKey = $state<string | null>(null);
 	let timer: ReturnType<typeof setInterval> | null = null;
 
 	const usingRemote = $derived(Boolean(remoteQuests && remoteQuests.length > 0));
+	const remoteEmpty = $derived(Boolean(remoteLoaded && !pausedBySafety && !usingRemote));
 
 	function splitHeadline(title: string): { lead: string; accent: string } {
 		const words = title.trim().split(/\s+/);
@@ -282,6 +294,8 @@
 
 	const doneCount = $derived(items.filter((it) => isItemDone(it)).length);
 	const isCurrentDone = $derived(isItemDone(current));
+	const allDone = $derived(items.length > 0 && items.every((it) => isItemDone(it)));
+	const isResponding = $derived(Boolean(respondingKey));
 
 	const progressRatio = $derived(
 		current.durationSec > 0 ? Math.min(1, Math.max(0, elapsedSec / current.durationSec)) : 0
@@ -293,6 +307,23 @@
 			stop();
 			mode = 'prompt';
 		}
+	});
+
+	$effect(() => {
+		const key = `${auth.sessionMode}:${auth.user?.id ?? 'anon'}`;
+		if (stepsStorageKey === key) return;
+		stepsStorageKey = key;
+		stop();
+		mode = 'prompt';
+		idx = 0;
+		localRemoteStatuses = {};
+		respondingKey = null;
+		completedKeys = readCompletedSteps(auth.user?.id ?? null);
+	});
+
+	$effect(() => {
+		if (!stepsStorageKey) return;
+		writeCompletedSteps(auth.user?.id ?? null, completedKeys);
 	});
 
 	// Panduan langsung yang disesuaikan dengan masing-masing jenis ritual (bukan semuanya napas 4-2-6).
@@ -376,34 +407,52 @@
 		}
 	}
 
-	function dispatchQuestAction(item: UnifiedItem, action: QuestAction) {
-		if (!item.isRemote || !item.logId) return;
+	async function dispatchQuestAction(item: UnifiedItem, action: QuestAction): Promise<boolean> {
+		if (!item.isRemote || !item.logId) return true;
+		if (respondingKey) return false;
+		respondingKey = item.key;
 		const optimistic: Record<QuestAction, QuestStatus> = {
 			mulai: 'started',
 			selesai: 'done',
 			nanti: 'later',
 			lewati: 'skipped'
 		};
+		const previousStatus = localRemoteStatuses[item.logId] ?? item.remoteStatus ?? 'offered';
 		localRemoteStatuses = {
 			...localRemoteStatuses,
 			[item.logId]: optimistic[action]
 		};
-		if (onQuestRespond) {
-			void Promise.resolve(onQuestRespond(item.logId, action)).catch(() => {
-				// Penanganan error ditangani oleh parent
-			});
+		try {
+			const result = onQuestRespond ? await onQuestRespond(item.logId, action) : true;
+			if (result === false) {
+				localRemoteStatuses = {
+					...localRemoteStatuses,
+					[item.logId]: previousStatus
+				};
+				return false;
+			}
+			return true;
+		} catch {
+			localRemoteStatuses = {
+				...localRemoteStatuses,
+				[item.logId]: previousStatus
+			};
+			return false;
+		} finally {
+			respondingKey = null;
 		}
 	}
 
 	function startBreak() {
-		stop();
 		const activeItem = current;
+		if (isItemDone(activeItem) || isResponding) return;
+		stop();
 		leftSec = activeItem.durationSec;
 		elapsedSec = 0;
 		mode = 'active';
 
 		if (activeItem.isRemote) {
-			dispatchQuestAction(activeItem, 'mulai');
+			void dispatchQuestAction(activeItem, 'mulai');
 		}
 
 		timer = setInterval(() => {
@@ -411,11 +460,20 @@
 				stop();
 				leftSec = 0;
 				elapsedSec = activeItem.durationSec;
-				mode = 'done';
-				markCompleted(activeItem.key);
 				if (activeItem.isRemote) {
-					dispatchQuestAction(activeItem, 'selesai');
+					void (async () => {
+						const ok = await dispatchQuestAction(activeItem, 'selesai');
+						if (ok) {
+							mode = 'done';
+							markCompleted(activeItem.key);
+						} else {
+							mode = 'prompt';
+							toast.push('Gagal menandai langkah selesai. Coba lagi.', 'amber');
+						}
+					})();
 				} else {
+					mode = 'done';
+					markCompleted(activeItem.key);
 					toast.push(`Jeda "${activeItem.title}" selesai.`, 'teal');
 				}
 			} else {
@@ -441,10 +499,11 @@
 
 	function deferCurrentQuest() {
 		const activeItem = current;
+		if (isItemDone(activeItem) || isResponding) return;
 		stop();
 		mode = 'prompt';
 		if (activeItem.isRemote) {
-			dispatchQuestAction(activeItem, 'nanti');
+			void dispatchQuestAction(activeItem, 'nanti');
 		}
 		if (items.length > 1) {
 			selectBreak((safeIdx + 1) % items.length, false);
@@ -456,18 +515,22 @@
 		mode = 'prompt';
 	}
 
-	function completeNow() {
+	async function completeNow() {
 		const activeItem = current;
+		if (isItemDone(activeItem) || isResponding) return;
+
+		if (activeItem.isRemote) {
+			const ok = await dispatchQuestAction(activeItem, 'selesai');
+			if (!ok) return;
+		} else {
+			toast.push(`Jeda "${activeItem.title}" tercatat.`, 'teal');
+		}
+
 		stop();
 		elapsedSec = activeItem.durationSec;
 		leftSec = 0;
 		mode = 'done';
 		markCompleted(activeItem.key);
-		if (activeItem.isRemote) {
-			dispatchQuestAction(activeItem, 'selesai');
-		} else {
-			toast.push(`Jeda "${activeItem.title}" tercatat.`, 'teal');
-		}
 	}
 
 	onDestroy(stop);
@@ -521,7 +584,30 @@
 				</span>
 			</div>
 
-			{#if mode === 'active'}
+			{#if remoteEmpty}
+				<div class="space-y-2">
+					<p class="font-display text-[19px] leading-[26px] font-medium text-heading">
+						Belum ada langkah dari server hari ini.
+					</p>
+					<p class="text-sm leading-relaxed text-ink-2">
+						Isi check-in atau muat ulang. Kalau katalog langkah kosong, itu perlu dicek di backend.
+					</p>
+					{#if onReload}
+						<Button variant="outline" shape="pill" onclick={() => void onReload()}>
+							Muat ulang
+						</Button>
+					{/if}
+				</div>
+			{:else if allDone}
+				<div class="space-y-1.5">
+					<p class="font-display text-[19px] leading-[26px] font-medium text-heading">
+						Semua langkah hari ini sudah <em class="font-normal text-teal italic">selesai.</em>
+					</p>
+					<p class="text-sm leading-relaxed text-ink-2">
+						{doneCount}/{items.length} langkah tercatat. Tidak perlu diulang hari ini.
+					</p>
+				</div>
+			{:else if mode === 'active'}
 				<div class="flex items-center gap-4">
 					<span class="font-metric text-3xl font-semibold text-heading">
 						{formatTimer(leftSec)}
@@ -534,8 +620,18 @@
 					</div>
 				</div>
 				<div class="flex flex-wrap gap-2.5">
-					<Button variant="deep" shape="pill" icon={Check} onclick={completeNow}>Selesai</Button>
-					<Button variant="outline" shape="pill" onclick={cancelBreak}>Batal</Button>
+					<Button
+						variant="deep"
+						shape="pill"
+						icon={Check}
+						onclick={completeNow}
+						disabled={isResponding}
+					>
+						{isResponding ? 'Menyimpan…' : 'Selesai'}
+					</Button>
+					<Button variant="outline" shape="pill" onclick={cancelBreak} disabled={isResponding}>
+						Batal
+					</Button>
 				</div>
 			{:else if mode === 'done'}
 				<div class="space-y-1.5">
@@ -548,9 +644,11 @@
 				</div>
 				<div class="flex flex-wrap gap-2.5">
 					<Button variant="deep" shape="pill" icon={ArrowRight} onclick={nextBreak}>Lanjut</Button>
-					<Button variant="outline" shape="pill" icon={RotateCcw} onclick={startBreak}>
-						Ulangi
-					</Button>
+					{#if !current.isRemote}
+						<Button variant="outline" shape="pill" icon={RotateCcw} onclick={startBreak}>
+							Ulangi
+						</Button>
+					{/if}
 				</div>
 			{:else}
 				<div class="space-y-1.5">
@@ -560,10 +658,28 @@
 					<p class="text-sm leading-relaxed text-ink-2">{current.instruction}</p>
 				</div>
 				<div class="flex flex-wrap gap-2.5">
-					<Button variant="deep" shape="pill" icon={Play} onclick={startBreak} class="flex-1">
+					<Button
+						variant="deep"
+						shape="pill"
+						icon={Play}
+						onclick={startBreak}
+						disabled={isResponding}
+						class="flex-1"
+					>
 						Mulai
 					</Button>
-					<Button variant="outline" shape="pill" onclick={deferCurrentQuest} class="flex-1">
+					{#if !isCurrentDone}
+						<Button
+							variant="outline"
+							shape="pill"
+							icon={Check}
+							onclick={completeNow}
+							disabled={isResponding}
+						>
+							{isResponding ? 'Menyimpan…' : 'Selesai'}
+						</Button>
+					{/if}
+					<Button variant="ghost" shape="pill" onclick={deferCurrentQuest} disabled={isResponding}>
 						Nanti
 					</Button>
 				</div>

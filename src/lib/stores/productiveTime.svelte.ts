@@ -543,7 +543,13 @@ class ProductiveTimeStore {
 	}
 
 	reset() {
+		this.stopTracking();
 		this.daysMap = {};
+		this.remoteSessionId = null;
+		this.remoteToday = null;
+		this.remoteRhythm = null;
+		this.remoteSynced = false;
+		this.pendingTabDelta = 0;
 		const now = new Date();
 		const todayKey = getLocalDateKey(now);
 		const nowHHMM = getHHMM(now);

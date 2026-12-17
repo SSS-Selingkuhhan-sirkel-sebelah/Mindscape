@@ -9,9 +9,10 @@
 					'bg-ocean-action text-on-ocean-action hover:bg-[color-mix(in_srgb,var(--ocean-action)_86%,var(--ink))] active:bg-[color-mix(in_srgb,var(--ocean-action)_78%,var(--ink))]',
 				secondary: 'border border-border-strong bg-surface text-ink hover:bg-subtle',
 				ghost: 'text-ink-2 hover:bg-subtle hover:text-ink',
-				support: 'border border-teal bg-teal-subtle text-teal hover:bg-[color-mix(in_srgb,var(--teal)_10%,var(--surface))]',
+				support:
+					'border border-teal bg-teal-subtle text-teal hover:bg-[color-mix(in_srgb,var(--teal)_10%,var(--surface))]',
 				destructive:
-					'bg-danger text-on-danger shadow-soft hover:bg-danger-hover hover:shadow-[0_10px_22px_-8px_rgba(220,38,38,0.45)] active:bg-danger-active focus-visible:outline-danger',
+					'border border-amber/60 bg-amber-tint text-amber-ink shadow-soft hover:border-amber hover:bg-[color-mix(in_srgb,var(--amber)_18%,var(--surface))] active:bg-amber-tint focus-visible:outline-amber',
 				/* Gaya Stitch: navy (light) / biru muda (dark), pill penuh */
 				deep: 'bg-btn-deep text-on-btn-deep shadow-btn hover:bg-btn-deep-hover',
 				outline: 'border border-border-strong bg-surface text-heading shadow-soft hover:bg-canvas'
@@ -76,6 +77,7 @@
 {/snippet}
 
 {#if href && !disabled}
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 	<a {href} class={classes} {...rest as HTMLAnchorAttributes}>{@render content()}</a>
 {:else}
 	<button

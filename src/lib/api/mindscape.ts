@@ -59,13 +59,11 @@ function parseSafetyFromCheckin(raw: unknown): SafetyStatusData | null {
 	const help = isRecord(raw.help) ? raw.help : null;
 	const resList = (help ? help.resources : undefined) ?? raw.resources ?? [];
 	const channels = Array.isArray(resList)
-		? resList
-				.filter(isRecord)
-				.map((c) => ({
-					name: String(c.name ?? 'Layanan Bantuan'),
-					contact: String(c.contact ?? ''),
-					note: typeof c.note === 'string' ? c.note : undefined
-				}))
+		? resList.filter(isRecord).map((c) => ({
+				name: typeof c.name === 'string' && c.name ? c.name : 'Layanan Bantuan',
+				contact: typeof c.contact === 'string' ? c.contact : '',
+				note: typeof c.note === 'string' ? c.note : undefined
+			}))
 		: [];
 	const eventId = typeof raw.event_id === 'string' ? raw.event_id : null;
 	const active = raw.active === true || Boolean(eventId && raw.active !== false);
@@ -77,8 +75,14 @@ function parseSafetyFromCheckin(raw: unknown): SafetyStatusData | null {
 		severity: typeof raw.severity === 'string' ? raw.severity : null,
 		eventId,
 		title: typeof (help?.title ?? raw.title) === 'string' ? String(help?.title ?? raw.title) : null,
-		message: typeof (help?.message ?? raw.message) === 'string' ? String(help?.message ?? raw.message) : null,
-		disclaimer: typeof (raw.disclaimer ?? help?.disclaimer) === 'string' ? String(raw.disclaimer ?? help?.disclaimer) : null,
+		message:
+			typeof (help?.message ?? raw.message) === 'string'
+				? String(help?.message ?? raw.message)
+				: null,
+		disclaimer:
+			typeof (raw.disclaimer ?? help?.disclaimer) === 'string'
+				? String(raw.disclaimer ?? help?.disclaimer)
+				: null,
 		channels
 	};
 }
@@ -260,6 +264,7 @@ export interface FocusDnaScheduleBlock {
 
 export interface FocusDnaResponse {
 	status: 'belum_ada_data' | 'belum_cukup_data' | 'siap';
+	reason?: string;
 	for_date?: string;
 	timezone?: string;
 	data_label?: string;

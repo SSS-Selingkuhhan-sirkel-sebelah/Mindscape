@@ -44,10 +44,8 @@ class SafetyStore {
 	async acknowledge(): Promise<boolean> {
 		const id = this.status?.eventId;
 		if (!id) {
-			if (this.status) {
-				this.status = { ...this.status, active: false, pausedQuests: false };
-			}
-			return true;
+			const next = await this.refresh();
+			return Boolean(next && !next.active);
 		}
 		this.acknowledging = true;
 		try {

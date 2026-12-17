@@ -33,7 +33,17 @@
 	const nextPath = $derived(safeNextPath(page.url.searchParams.get('next')));
 
 	onMount(() => {
-		void auth.hydrate();
+		void (async () => {
+			try {
+				await auth.hydrate();
+				if (auth.isAuthenticated) {
+					const synced = await consent.syncFromApi();
+					if (synced) draft = { ...synced };
+				}
+			} finally {
+				sessionReady = true;
+			}
+		})();
 	});
 
 	function handleChange(key: keyof ConsentState, next: boolean) {
@@ -52,6 +62,7 @@
 		};
 	}
 
+	let sessionReady = $state(false);
 	let savingAction = $state<'save' | 'skip' | null>(null);
 	const isSaving = $derived(savingAction !== null);
 
@@ -65,6 +76,7 @@
 
 	async function saveAndContinue() {
 		if (isSaving) return;
+		if (auth.isResolving) await auth.hydrate();
 		savingAction = 'save';
 		const snapshot: ConsentState = { ...draft };
 		const synced = await persistConsents(snapshot);
@@ -88,6 +100,7 @@
 
 	async function skipAll() {
 		if (isSaving) return;
+		if (auth.isResolving) await auth.hydrate();
 		savingAction = 'skip';
 		const synced = await persistConsents({ ...ALL_OFF });
 		savingAction = null;
@@ -180,7 +193,12 @@
 						</div>
 
 						<div class="border-y border-border py-2">
-							<ConsentList value={draft} onChange={handleChange} showDetails />
+							<ConsentList
+								value={draft}
+								onChange={handleChange}
+								showDetails
+								disabled={!sessionReady}
+							/>
 						</div>
 					</div>
 
@@ -198,7 +216,7 @@
 							variant="ghost"
 							shape="pill"
 							loading={savingAction === 'skip'}
-							disabled={isSaving && savingAction !== 'skip'}
+							disabled={!sessionReady || (isSaving && savingAction !== 'skip')}
 							onclick={skipAll}
 						>
 							Lewati dulu (semua sinyal mati)
@@ -209,7 +227,7 @@
 							size="lg"
 							icon={ArrowRight}
 							loading={savingAction === 'save'}
-							disabled={isSaving && savingAction !== 'save'}
+							disabled={!sessionReady || (isSaving && savingAction !== 'save')}
 							onclick={saveAndContinue}
 						>
 							Simpan pilihan ({enabledCount}/6 aktif)

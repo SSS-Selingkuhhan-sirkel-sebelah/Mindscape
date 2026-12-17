@@ -3,7 +3,20 @@ import type { DailyMetric, FocusTask, TodaySummary } from '#lib/types/domain.js'
 /** Satu sumber kebenaran tanggal demo agar konsisten di semua layar. */
 export const DEMO_TODAY = '2026-12-13';
 
-const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const MONTH_SHORT = [
+	'Jan',
+	'Feb',
+	'Mar',
+	'Apr',
+	'Mei',
+	'Jun',
+	'Jul',
+	'Agu',
+	'Sep',
+	'Okt',
+	'Nov',
+	'Des'
+];
 const DAY_LONG = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 export function formatIndonesianDate(isoDate: string): string {
@@ -26,7 +39,18 @@ function addDays(isoDate: string, delta: number): string {
 // Data 30 hari deterministik (tanpa Math.random) untuk persona Rani.
 // Hari ke-26 s/d 30 (termasuk DEMO_TODAY) memperlihatkan episode stres menjelang tenggat UAS.
 const RAW_30_DAYS: Array<
-	[stress: number, focus: number, sleep: number, screenTime: number, tabLeaves: number, mood: number, energy: number, subStress: number, tags: string[], episode?: boolean]
+	[
+		stress: number,
+		focus: number,
+		sleep: number,
+		screenTime: number,
+		tabLeaves: number,
+		mood: number,
+		energy: number,
+		subStress: number,
+		tags: string[],
+		episode?: boolean
+	]
 > = [
 	[48, 76, 7.5, 5.4, 4, 4, 4, 2, ['Olahraga']],
 	[51, 74, 7.0, 5.8, 5, 4, 4, 2, ['Tugas kuliah']],
@@ -149,7 +173,7 @@ export const TODAY_SUMMARY: TodaySummary = {
 		},
 		{
 			id: 'screen_time',
-			label: 'Screen time harian',
+			label: 'Waktu di Mindscape',
 			current: '8,2 jam',
 			baseline: '6,0 jam',
 			delta: '+37%',
@@ -202,7 +226,7 @@ export const LANDING_DATA = {
 		{
 			id: 'passive',
 			title: 'Sensing pasif + check-in 30 detik',
-			body: 'Membaca screen time, jeda, dan pindah tab langsung di Focus Room tanpa perlu memasang ekstensi browser.'
+			body: 'Membaca waktu di Mindscape, jeda, dan pindah tab langsung di Focus Room tanpa perlu memasang ekstensi browser.'
 		},
 		{
 			id: 'baseline',

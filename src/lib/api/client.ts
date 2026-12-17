@@ -5,6 +5,8 @@
  *   tepat sekali (terdeduplikasi untuk request paralel) lalu mengulang request.
  */
 
+import { logSession } from '#lib/utils/sessionLog.js';
+
 export interface ApiErrorDetails {
 	signal?: string;
 	field?: string;
@@ -111,26 +113,60 @@ function extractErrorPayload(
 	};
 }
 
-let inflightRefresh: Promise<boolean> | null = null;
+type RefreshOutcome = 'ok' | 'unauthorized' | 'network' | 'server' | 'timeout';
 
-async function refreshSessionOnce(): Promise<boolean> {
+let inflightRefresh: Promise<RefreshOutcome> | null = null;
+
+async function performRefresh(): Promise<RefreshOutcome> {
+	logSession('refresh_start');
+	const controller = new AbortController();
+	const timeoutId = setTimeout(() => controller.abort(), 8000);
+	try {
+		const res = await fetch(`${getConfiguredBaseUrl()}/auth/refresh`, {
+			method: 'POST',
+			credentials: 'include',
+			signal: controller.signal
+		});
+		if (res.ok) {
+			logSession('refresh_ok');
+			return 'ok';
+		}
+		if (res.status === 401 || res.status === 403) {
+			logSession('refresh_unauthorized', `HTTP ${res.status}`);
+			return 'unauthorized';
+		}
+		logSession('refresh_server', `HTTP ${res.status}`);
+		return 'server';
+	} catch (err) {
+		const timedOut = err instanceof DOMException && err.name === 'AbortError';
+		logSession(timedOut ? 'refresh_timeout' : 'refresh_network');
+		return timedOut ? 'timeout' : 'network';
+	} finally {
+		clearTimeout(timeoutId);
+	}
+}
+
+async function refreshSessionOnce(): Promise<RefreshOutcome> {
 	if (inflightRefresh) return inflightRefresh;
 
-	inflightRefresh = (async () => {
-		try {
-			const res = await fetch(`${getConfiguredBaseUrl()}/auth/refresh`, {
-				method: 'POST',
-				credentials: 'include'
-			});
-			return res.ok;
-		} catch {
-			return false;
-		} finally {
-			inflightRefresh = null;
+	const run = (async () => {
+		// Serialize refresh antar tab agar rotasi refresh token tidak saling mencabut.
+		if (typeof navigator !== 'undefined' && 'locks' in navigator) {
+			try {
+				return await navigator.locks.request('mindscape-auth-refresh', () => performRefresh());
+			} catch {
+				return performRefresh();
+			}
 		}
+		return performRefresh();
 	})();
 
-	return inflightRefresh;
+	inflightRefresh = run;
+	try {
+		return await run;
+	} finally {
+		inflightRefresh = null;
+	}
 }
 
 async function parseJsonSafe(res: Response): Promise<unknown> {
@@ -182,30 +218,51 @@ export async function apiRequest<T = unknown>(
 	}
 
 	let parsed = await parseJsonSafe(res);
+	let refreshOutcome: RefreshOutcome | null = null;
 
 	if (res.status === 401 && !options.skipAuthRefresh) {
-		const errInfo = extractErrorPayload(res.status, parsed);
-		if (errInfo.code === 'TOKEN_EXPIRED') {
-			const refreshed = await refreshSessionOnce();
-			if (refreshed) {
-				try {
-					res = await execute();
-				} catch {
-					throw new ApiError(
-						0,
-						'NETWORK_ERROR',
-						'Koneksi terputus saat mengulang permintaan setelah menyegarkan sesi.'
-					);
-				}
-				parsed = await parseJsonSafe(res);
+		logSession('request_401', normalizedPath);
+		refreshOutcome = await refreshSessionOnce();
+		// Retry juga setelah refresh 401: bisa jadi tab lain baru merotasi cookie sesi.
+		if (refreshOutcome === 'ok' || refreshOutcome === 'unauthorized') {
+			try {
+				res = await execute();
+			} catch {
+				throw new ApiError(
+					0,
+					'NETWORK_ERROR',
+					'Koneksi terputus saat mengulang permintaan setelah menyegarkan sesi.'
+				);
 			}
+			parsed = await parseJsonSafe(res);
 		}
 	}
 
 	if (!res.ok) {
 		const errInfo = extractErrorPayload(res.status, parsed);
-		if (res.status === 401 && !options.skipAuthRefresh && typeof window !== 'undefined') {
-			window.dispatchEvent(new CustomEvent('mindscape:auth-expired'));
+		if (res.status === 401 && !options.skipAuthRefresh) {
+			if (refreshOutcome === 'network' || refreshOutcome === 'timeout') {
+				throw new ApiError(
+					0,
+					'NETWORK_ERROR',
+					'Koneksi bermasalah saat memeriksa sesi. Sesi tidak dihapus; coba lagi sebentar.'
+				);
+			}
+			if (refreshOutcome === 'server') {
+				throw new ApiError(
+					503,
+					'REFRESH_UNAVAILABLE',
+					'Layanan sesi sedang bermasalah. Coba lagi beberapa saat.'
+				);
+			}
+			logSession('auth_expired', refreshOutcome ?? 'unauthorized');
+			if (typeof window !== 'undefined') {
+				window.dispatchEvent(
+					new CustomEvent('mindscape:auth-expired', {
+						detail: { reason: refreshOutcome ?? 'unauthorized' }
+					})
+				);
+			}
 		}
 		throw new ApiError(res.status, errInfo.code, errInfo.message, errInfo.details);
 	}

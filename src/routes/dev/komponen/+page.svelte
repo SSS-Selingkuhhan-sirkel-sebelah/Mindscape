@@ -51,7 +51,9 @@
 	let modalOpen = $state(false);
 	let disclosureOpen = $state(false);
 
-	const emailError = $derived(email && !email.includes('@') ? 'Format email belum benar, contoh: rani@mail.com' : undefined);
+	const emailError = $derived(
+		email && !email.includes('@') ? 'Format email belum benar, contoh: rani@mail.com' : undefined
+	);
 
 	function fakeLoad() {
 		loading = true;
@@ -84,16 +86,23 @@
 {/snippet}
 
 <div class="mx-auto max-w-[1280px] px-4 py-10 sm:px-10">
-	<header class="mb-12 flex flex-col gap-6 border-b border-border pb-8 sm:flex-row sm:items-end sm:justify-between">
+	<header
+		class="mb-12 flex flex-col gap-6 border-b border-border pb-8 sm:flex-row sm:items-end sm:justify-between"
+	>
 		<div>
 			<p class="text-sm font-semibold text-ocean">QA internal</p>
-			<h1 class="mt-1 font-display text-display-mobile font-semibold sm:text-display">Komponen Mindscape</h1>
-			<p class="mt-2 max-w-xl text-ink-2">Semua komponen UI beserta state-nya. Uji dengan keyboard (Tab, panah, Esc) di light dan dark.</p>
+			<h1 class="mt-1 font-display text-display-mobile font-semibold sm:text-display">
+				Komponen Mindscape
+			</h1>
+			<p class="mt-2 max-w-xl text-ink-2">
+				Semua komponen UI beserta state-nya. Uji dengan keyboard (Tab, panah, Esc) di light dan
+				dark.
+			</p>
 		</div>
 		<SegmentedControl
 			label="Tema"
 			bind:value={themeChoice}
-			onValueChange={(v) => theme.set(v)}
+			onValueChange={(v) => theme.set(v as ThemeChoice)}
 			options={[
 				{ value: 'light', label: 'Terang', icon: Sun },
 				{ value: 'dark', label: 'Gelap', icon: Moon },
@@ -104,7 +113,11 @@
 
 	<div class="flex flex-col gap-16">
 		<section>
-			{@render heading('00', 'Token dan tipografi', 'Warna dari tokens.css, angka selalu JetBrains Mono.')}
+			{@render heading(
+				'00',
+				'Token dan tipografi',
+				'Warna dari tokens.css, angka selalu JetBrains Mono.'
+			)}
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
 				{#each swatches as [name, cls] (name)}
 					<div>
@@ -114,10 +127,18 @@
 				{/each}
 			</div>
 			<Card class="mt-6 space-y-3">
-				<p class="font-display text-display-mobile font-semibold sm:text-display">Selamat pagi, Rani.</p>
-				<p class="font-display text-headline-lg font-medium">Ritme fokus dan istirahat minggu ini</p>
-				<p class="font-display text-headline-md font-medium">“Jeda 10 menit sebelum lanjut bisa membantu.”</p>
-				<p class="text-base text-ink-2">Mindscape membandingkan polamu dengan baseline pribadimu, bukan dengan orang lain.</p>
+				<p class="font-display text-display-mobile font-semibold sm:text-display">
+					Selamat pagi, Rani.
+				</p>
+				<p class="font-display text-headline-lg font-medium">
+					Ritme fokus dan istirahat minggu ini
+				</p>
+				<p class="font-display text-headline-md font-medium">
+					“Jeda 10 menit sebelum lanjut bisa membantu.”
+				</p>
+				<p class="text-base text-ink-2">
+					Mindscape membandingkan polamu dengan baseline pribadimu, bukan dengan orang lain.
+				</p>
 				<div class="flex flex-wrap gap-2">
 					<Pill metric>{sample.stress}/100</Pill>
 					<Pill metric tone="amber">{formatSigma(sample.sigma)}</Pill>
@@ -137,7 +158,9 @@
 				<Button variant="destructive" icon={Trash2}>Hapus semua data</Button>
 			</div>
 			<div class="mt-4 flex flex-wrap items-center gap-3">
-				<Button {loading} onclick={fakeLoad}>{loading ? 'Menyimpan…' : 'Simpan (uji loading)'}</Button>
+				<Button {loading} onclick={fakeLoad}>
+					{loading ? 'Menyimpan…' : 'Simpan (uji loading)'}
+				</Button>
 				<Button disabled>Nonaktif</Button>
 				<Button variant="secondary" disabled>Nonaktif</Button>
 				<Button size="lg" href="#tombol">Tautan berbentuk tombol</Button>
@@ -150,10 +173,22 @@
 		<section>
 			{@render heading('02', 'Kartu dan pill', 'Datar, hairline 1px, tanpa bayangan.')}
 			<div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-				<Card><p class="font-semibold">Default</p><p class="mt-1 text-sm text-ink-2">Surface + border.</p></Card>
-				<Card tone="subtle"><p class="font-semibold">Subtle</p><p class="mt-1 text-sm text-ink-2">Inset.</p></Card>
-				<Card tone="support"><p class="font-semibold text-teal">Support</p><p class="mt-1 text-sm text-ink-2">Bantuan dan pulih.</p></Card>
-				<Card tone="caution"><p class="font-semibold text-amber-ink">Caution</p><p class="mt-1 text-sm text-ink-2">Penyimpangan lembut.</p></Card>
+				<Card>
+					<p class="font-semibold">Default</p>
+					<p class="mt-1 text-sm text-ink-2">Surface + border.</p>
+				</Card>
+				<Card tone="subtle">
+					<p class="font-semibold">Subtle</p>
+					<p class="mt-1 text-sm text-ink-2">Inset.</p>
+				</Card>
+				<Card tone="support">
+					<p class="font-semibold text-teal">Support</p>
+					<p class="mt-1 text-sm text-ink-2">Bantuan dan pulih.</p>
+				</Card>
+				<Card tone="caution">
+					<p class="font-semibold text-amber-ink">Caution</p>
+					<p class="mt-1 text-sm text-ink-2">Penyimpangan lembut.</p>
+				</Card>
 			</div>
 			<div class="mt-4 flex flex-wrap gap-2">
 				<Pill>Netral</Pill>
@@ -164,11 +199,23 @@
 		</section>
 
 		<section>
-			{@render heading('03', 'Input', 'Toggle role=switch, grup pilihan radiogroup, stepper spinbutton.')}
+			{@render heading(
+				'03',
+				'Input',
+				'Toggle role=switch, grup pilihan radiogroup, stepper spinbutton.'
+			)}
 			<div class="grid gap-6 lg:grid-cols-2">
 				<Card class="space-y-4">
-					<Toggle bind:checked={consentTyping} label="Screen time dan jeda" description="Hanya durasi layar dan jeda, bukan isi ketikan." />
-					<Toggle bind:checked={consentTab} label="Pindah tab" description="Hanya jumlah, tanpa nama situs." />
+					<Toggle
+						bind:checked={consentTyping}
+						label="Waktu di Mindscape dan jeda"
+						description="Hanya durasi aplikasi dan jeda, bukan isi ketikan."
+					/>
+					<Toggle
+						bind:checked={consentTab}
+						label="Pindah tab"
+						description="Hanya jumlah, tanpa nama situs."
+					/>
 					<Toggle label="Idle (nonaktif)" description="Contoh state disabled." disabled />
 				</Card>
 				<Card class="space-y-6">
@@ -189,7 +236,9 @@
 				</Card>
 				<Card class="lg:col-span-2">
 					<MoodSelector bind:value={mood} />
-					<p class="mt-2 text-sm text-ink-2">Dipilih: <span class="font-metric">{mood ?? '–'}</span></p>
+					<p class="mt-2 text-sm text-ink-2">
+						Dipilih: <span class="font-metric">{mood ?? '–'}</span>
+					</p>
 					<div class="mt-5 flex flex-wrap gap-2">
 						<TagChip bind:selected={tagA}>Tugas kuliah</TagChip>
 						<TagChip bind:selected={tagB}>Kurang tidur</TagChip>
@@ -198,8 +247,21 @@
 					</div>
 				</Card>
 				<Card class="space-y-4">
-					<TextField label="Email" type="email" bind:value={email} placeholder="rani@mail.com" error={emailError} autocomplete="email" />
-					<TextField label="Kata sandi" type="password" bind:value={password} hint="Minimal 8 karakter." autocomplete="new-password" />
+					<TextField
+						label="Email"
+						type="email"
+						bind:value={email}
+						placeholder="rani@mail.com"
+						error={emailError}
+						autocomplete="email"
+					/>
+					<TextField
+						label="Kata sandi"
+						type="password"
+						bind:value={password}
+						hint="Minimal 8 karakter."
+						autocomplete="new-password"
+					/>
 					<TextField label="Nonaktif" disabled value="Tidak bisa diubah" />
 				</Card>
 			</div>
@@ -218,7 +280,11 @@
 						]}
 					>
 						{#snippet panel(v)}
-							<p class="text-ink-2">Panel aktif: <strong class="text-ink">{v === 'dna' ? 'Focus DNA' : 'Prediksi 7 hari'}</strong></p>
+							<p class="text-ink-2">
+								Panel aktif: <strong class="text-ink">
+									{v === 'dna' ? 'Focus DNA' : 'Prediksi 7 hari'}
+								</strong>
+							</p>
 						{/snippet}
 					</Tabs>
 				</Card>
@@ -234,17 +300,34 @@
 		</section>
 
 		<section>
-			{@render heading('05', 'Umpan balik', 'Modal dengan focus trap, toast aria-live, skeleton, empty state.')}
+			{@render heading(
+				'05',
+				'Umpan balik',
+				'Modal dengan focus trap, toast aria-live, skeleton, empty state.'
+			)}
 			<div class="flex flex-wrap gap-3">
-				<Button variant="destructive" icon={Trash2} onclick={() => (modalOpen = true)}>Buka modal hapus data</Button>
-				<Button variant="secondary" onclick={() => toast.push('Check-in tersimpan.', 'teal')}>Toast sukses</Button>
-				<Button variant="secondary" onclick={() => toast.push('Coach sedang sibuk, coba lagi sebentar.', 'amber')}>Toast waspada</Button>
+				<Button variant="destructive" icon={Trash2} onclick={() => (modalOpen = true)}>
+					Buka modal hapus data
+				</Button>
+				<Button variant="secondary" onclick={() => toast.push('Check-in tersimpan.', 'teal')}>
+					Toast sukses
+				</Button>
+				<Button
+					variant="secondary"
+					onclick={() => toast.push('Coach sedang sibuk, coba lagi sebentar.', 'amber')}
+				>
+					Toast waspada
+				</Button>
 				<Button variant="ghost" onclick={() => toast.push('Mode demo aktif.')}>Toast netral</Button>
 			</div>
 			<div class="mt-6 grid gap-6 lg:grid-cols-2">
 				<Card><Skeleton lines={4} label="Memuat insight coach" /></Card>
 				<Card padding="none">
-					<EmptyState icon={Inbox} title="Belum ada tugas" body="Tambahkan satu tugas untuk memulai sesi fokus.">
+					<EmptyState
+						icon={Inbox}
+						title="Belum ada tugas"
+						body="Tambahkan satu tugas untuk memulai sesi fokus."
+					>
 						{#snippet action()}<Button variant="secondary">Tambah tugas</Button>{/snippet}
 					</EmptyState>
 				</Card>
@@ -267,7 +350,9 @@
 			onclick={() => {
 				modalOpen = false;
 				toast.push('Semua data dihapus.', 'teal');
-			}}>Ya, hapus permanen</Button
+			}}
 		>
+			Ya, hapus permanen
+		</Button>
 	{/snippet}
 </Modal>

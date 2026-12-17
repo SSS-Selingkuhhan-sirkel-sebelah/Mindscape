@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ShieldCheck, Lock } from '@lucide/svelte';
+	import { resolve } from '$app/paths';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Disclosure from '#lib/components/ui/Disclosure.svelte';
 	import Pill from '#lib/components/ui/Pill.svelte';
@@ -17,7 +18,7 @@
 	const rows = $derived([
 		{
 			id: 'screen_time',
-			label: 'Screen time',
+			label: 'Waktu di Mindscape',
 			enabled: consent.state.typing,
 			value: `${formatNumber(summary.screenTime.hours, 1)} jam`,
 			baseline: `baseline ${formatNumber(summary.screenTime.baselineHours, 1)} jam`
@@ -72,8 +73,12 @@
 							<p class="font-metric mt-0.5 text-xs text-ink-3">{row.baseline}</p>
 						{:else}
 							<p class="mt-1 text-xs text-ink-2">
-								Izin dimatikan. Aktifkan di <a href="/app/privasi" class="text-ocean underline">Pusat Privasi</a> bila ingin
-								dipantau.
+								Izin dimatikan. Aktifkan di <a
+									href={resolve('/app/privasi')}
+									class="text-ocean underline"
+								>
+									Pusat Privasi
+								</a> bila ingin dipantau.
 							</p>
 						{/if}
 					</div>

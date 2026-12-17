@@ -7,10 +7,17 @@
 		value: ConsentState;
 		onChange: (key: keyof ConsentState, next: boolean) => void;
 		showDetails?: boolean;
+		disabled?: boolean;
 		class?: string;
 	};
 
-	let { value, onChange, showDetails = false, class: className = '' }: Props = $props();
+	let {
+		value,
+		onChange,
+		showDetails = false,
+		disabled = false,
+		class: className = ''
+	}: Props = $props();
 </script>
 
 <div class="divide-y divide-border {className}">
@@ -20,10 +27,13 @@
 				checked={value[item.key]}
 				label={item.label}
 				description={item.description}
-				onCheckedChange={(checked) => onChange(item.key, checked)}
+				{disabled}
+				onCheckedChange={(checked: boolean) => onChange(item.key, checked)}
 			/>
 			{#if showDetails}
-				<div class="mt-2.5 grid gap-2 rounded-[var(--radius-control)] bg-subtle/60 p-3 text-xs sm:grid-cols-2">
+				<div
+					class="mt-2.5 grid gap-2 rounded-[var(--radius-control)] bg-subtle/60 p-3 text-xs sm:grid-cols-2"
+				>
 					<p class="text-ink-2">
 						<span class="font-semibold text-ink">Dicatat:</span>
 						{item.collected}

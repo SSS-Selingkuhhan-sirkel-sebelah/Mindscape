@@ -151,6 +151,7 @@
 	}
 
 	function resetThread() {
+		if (!window.confirm('Mulai percakapan baru? Riwayat chat saat ini akan dihapus.')) return;
 		messages = [];
 		threadId = null;
 		chatError = null;

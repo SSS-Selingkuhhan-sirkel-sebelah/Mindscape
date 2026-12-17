@@ -375,7 +375,7 @@ export const COACH_DATA = {
 			title: 'Ambil jeda layar 10 menit sebelum blok kerja berikutnya',
 			duration: '10 mnt',
 			reason:
-				'Pindah tab naik ke 12 kali per 5 menit (baseline 5) dan screen time mencapai 8,2 jam.'
+				'Pindah tab naik ke 12 kali per 5 menit (baseline 5) dan waktu di Mindscape mencapai 8,2 jam.'
 		},
 		{
 			id: 's-2',
@@ -418,7 +418,7 @@ export const COACH_DATA = {
 
 export const PRIVACY_MATRIX = {
 	collected: [
-		'Ritme mengetik, jeda, dan durasi layar saat berada di Focus Room',
+		'Ritme mengetik, jeda, dan durasi aplikasi saat berada di Focus Room',
 		'Jumlah perpindahan tab dan proporsi waktu idle (hanya angka agregat)',
 		'Isian check-in harian (mood, energi, stres 1–5, jam tidur, tag opsional)',
 		'Ringkasan angka harian untuk membentuk baseline personal dan Focus DNA'

@@ -22,6 +22,7 @@
 		type ApiForecastResponse,
 		type DashboardTodayResponse
 	} from '#lib/api/mindscape.js';
+	import { fetchQuestsToday, respondQuest, type QuestItem } from '#lib/api/coach.js';
 	import { TODAY_SUMMARY, formatIndonesianDate, formatShortDate } from '#lib/mock/demo.js';
 	import { FORECAST_DATA, type ForecastPoint } from '#lib/mock/should.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
@@ -54,38 +55,37 @@
 	let consentBlockedSignal = $state<string | null>(null);
 	let loadError = $state<string | null>(null);
 
-	const forecast = $derived(localForecast ?? workspace.forecast);
+	const forecast = $derived(consentBlockedSignal ? null : (localForecast ?? workspace.forecast));
 	const dashboard = $derived(localDashboard ?? workspace.dashboard);
 
-	const PREVENTIVE_STEPS = [
-		{
-			id: 'p-1',
-			title: 'Matikan layar 30 mnt sebelum tidur',
-			note: 'Membantu mengembalikan durasi tidur ke baseline 7,0 jam.'
-		},
-		{
-			id: 'p-2',
-			title: 'Geser 1 tugas berat ke jam produktif',
-			note: 'Jadwalkan di rentang 09:00–11:30 saat fokus paling stabil.'
-		},
-		{
-			id: 'p-3',
-			title: 'Sisipkan jeda 10 menit di jam lesu',
-			note: 'Mengurangi pindah tab berlebih sekitar pukul 14:00–15:30.'
-		}
-	] as const;
-
-	let checkedSteps = $state<string[]>([]);
+	let questsOverride = $state<QuestItem[] | null>(null);
+	const preventionSteps = $derived.by(() => {
+		const list = questsOverride ?? workspace.quests?.quests ?? [];
+		return list.slice(0, 3).map((quest) => ({
+			id: quest.logId,
+			logId: quest.logId,
+			title: quest.title,
+			note: quest.reason,
+			done: quest.status === 'done'
+		}));
+	});
+	const preventionDoneCount = $derived(preventionSteps.filter((step) => step.done).length);
 
 	async function loadForecastData() {
 		if (!auth.isAuthenticated) return;
 		loading = true;
 		consentBlockedSignal = null;
 		loadError = null;
-		const [forecastRes, dashRes] = await Promise.allSettled([
+		const [forecastRes, dashRes, questsRes] = await Promise.allSettled([
 			fetchBurnoutForecast(),
-			fetchDashboardToday()
+			fetchDashboardToday(),
+			fetchQuestsToday()
 		]);
+
+		if (questsRes.status === 'fulfilled') {
+			questsOverride = questsRes.value.quests;
+			workspace.quests = questsRes.value;
+		}
 
 		if (dashRes.status === 'fulfilled') {
 			localDashboard = dashRes.value;
@@ -136,10 +136,12 @@
 
 	const isUnder14Days = $derived(
 		qaState === 'learning' ||
-			(isPersonal && (!isLiveMode || (forecast?.data_days ?? 0) < 14)) ||
-			(!auth.isAuthenticated && baselineStatus.activeDays < 14)
+			(isPersonal && forecast?.status !== 'siap') ||
+			(!auth.isAuthenticated && baselineStatus.activeDays < 7)
 	);
-	const isPredictionPreview = $derived(isPersonal && isUnder14Days);
+	const isPredictionPreview = $derived(
+		isPersonal && isUnder14Days && !loadError && !consentBlockedSignal
+	);
 	const canUseDemoVisuals = $derived(canUseDemo || isPredictionPreview);
 
 	const dataDaysCount = $derived.by(() => {
@@ -150,13 +152,13 @@
 	});
 
 	const daysNeededCount = $derived.by(() => {
-		if (qaState === 'learning') return Math.max(1, 14 - dataDaysCount);
-		if (isLiveMode && forecast) return Math.max(0, forecast.days_needed);
-		if (isPersonal) return Math.max(0, 14 - dataDaysCount);
-		return Math.max(0, 14 - dataDaysCount);
+		if (qaState === 'learning') return Math.max(1, 7 - dataDaysCount);
+		if (forecast) return Math.max(0, forecast.days_needed ?? 7 - dataDaysCount);
+		if (isPersonal) return Math.max(0, 7 - dataDaysCount);
+		return Math.max(0, 7 - dataDaysCount);
 	});
 
-	const targetDaysCount = $derived(Math.max(14, dataDaysCount + daysNeededCount));
+	const targetDaysCount = $derived(Math.max(7, dataDaysCount + daysNeededCount));
 
 	const confidenceLevel = $derived.by<ConfidenceLevel>(() => {
 		if (isUnder14Days) return 'rendah';
@@ -168,17 +170,20 @@
 		return isPersonal ? 'rendah' : TODAY_SUMMARY.confidence;
 	});
 
+	function normalizeRiskPercent(value: number): number {
+		return Math.max(0, Math.min(100, Math.round(value <= 1 ? value * 100 : value)));
+	}
+
 	const peakRiskPct = $derived.by(() => {
 		if (isLiveMode && forecast?.summary) {
-			const ratio = forecast.summary.peak_risk ?? forecast.summary.average_risk ?? 0;
-			return Math.max(0, Math.min(100, Math.round(ratio * 100)));
+			return normalizeRiskPercent(forecast.summary.peak_risk ?? forecast.summary.average_risk ?? 0);
 		}
 		return canUseDemoVisuals ? FORECAST_DATA.riskPct : 0;
 	});
 
 	const avgRiskPct = $derived.by(() => {
 		if (isLiveMode && forecast?.summary) {
-			return Math.max(0, Math.min(100, Math.round((forecast.summary.average_risk ?? 0) * 100)));
+			return normalizeRiskPercent(forecast.summary.average_risk ?? 0);
 		}
 		return canUseDemoVisuals ? FORECAST_DATA.riskPct : 0;
 	});
@@ -291,8 +296,8 @@
 	}
 
 	const displayDrivers = $derived.by<DisplayDriver[]>(() => {
-		if (isLiveMode && forecast && forecast.status === 'siap') {
-			const drivers = forecast.drivers ?? [];
+		if (forecast && forecast.drivers?.length > 0) {
+			const drivers = forecast.drivers;
 			const maxDelta = Math.max(0.01, ...drivers.map((d) => Math.abs(d.delta)));
 			return drivers.map((d, idx) => {
 				const style =
@@ -330,12 +335,23 @@
 		}));
 	});
 
-	function togglePreventive(id: string, title: string) {
-		if (checkedSteps.includes(id)) {
-			checkedSteps = checkedSteps.filter((x) => x !== id);
-		} else {
-			checkedSteps = [...checkedSteps, id];
-			toast.push(`Ditandai: ${title}`, 'teal');
+	async function completePreventive(step: { logId: string; title: string; done: boolean }) {
+		if (step.done) return;
+		try {
+			await respondQuest(step.logId, 'selesai');
+			const nextQuests = (questsOverride ?? workspace.quests?.quests ?? []).map((quest) =>
+				quest.logId === step.logId ? { ...quest, status: 'done' as const } : quest
+			);
+			questsOverride = nextQuests;
+			if (workspace.quests) {
+				workspace.quests = { ...workspace.quests, quests: nextQuests };
+			}
+			toast.push(`Selesai: ${step.title}`, 'teal');
+		} catch (err) {
+			toast.push(
+				isApiError(err) ? err.message : 'Gagal menandai langkah sebagai selesai.',
+				'amber'
+			);
 		}
 	}
 </script>
@@ -610,14 +626,16 @@
 							<h2 class="font-display text-headline-md font-medium text-heading">
 								Langkah pencegahan ringan
 							</h2>
-							<Pill tone={checkedSteps.length > 0 ? 'teal' : 'neutral'} metric>
-								{checkedSteps.length}/{PREVENTIVE_STEPS.length}
-							</Pill>
+							{#if preventionSteps.length > 0}
+								<Pill tone={preventionDoneCount > 0 ? 'teal' : 'neutral'} metric>
+									{preventionDoneCount}/{preventionSteps.length}
+								</Pill>
+							{/if}
 						</div>
 
 						<ul class="flex flex-col gap-3">
-							{#each PREVENTIVE_STEPS as step (step.id)}
-								{@const done = checkedSteps.includes(step.id)}
+							{#each preventionSteps as step (step.id)}
+								{@const done = step.done}
 								<li
 									class="rounded-xl border transition-colors duration-[var(--dur-state)] {done
 										? 'border-teal/40 bg-teal-subtle/70'
@@ -627,7 +645,7 @@
 										type="button"
 										role="checkbox"
 										aria-checked={done}
-										onclick={() => togglePreventive(step.id, step.title)}
+										onclick={() => void completePreventive(step)}
 										class="flex w-full items-start gap-3 p-4 text-left"
 									>
 										<span
@@ -652,6 +670,14 @@
 								</li>
 							{/each}
 						</ul>
+						{#if preventionSteps.length === 0}
+							<p
+								class="rounded-xl border border-dashed border-border-strong bg-canvas px-4 py-5 text-center text-xs leading-relaxed text-ink-2"
+							>
+								Belum ada langkah pencegahan personal. Langkah akan muncul setelah data ritme dan
+								check-in cukup.
+							</p>
+						{/if}
 					</div>
 
 					<footer class="border-t border-border pt-4">

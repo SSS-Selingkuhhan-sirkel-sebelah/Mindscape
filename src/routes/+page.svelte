@@ -387,7 +387,7 @@
 						<div class="flex flex-wrap items-end justify-between gap-2">
 							<div class="flex items-baseline gap-1.5">
 								<CountUp
-									value={68}
+									value={72}
 									duration={1.1}
 									class="font-metric text-[42px] leading-none font-semibold text-on-deep sm:text-[48px]"
 								/>
@@ -499,8 +499,8 @@
 								01 · Baca ritme tanpa mengintip
 							</h3>
 							<p class="text-[15px] leading-[23px] text-pretty text-ink-2">
-								Hanya menghitung screen time, durasi jeda, dan perpindahan tab sebagai agregat—isi
-								ketikan dan URL tidak pernah direkam.
+								Hanya menghitung waktu di Mindscape, durasi jeda, dan perpindahan tab sebagai
+								agregat—isi ketikan dan URL tidak pernah direkam.
 							</p>
 						</div>
 					</Card>
@@ -614,7 +614,7 @@
 							</div>
 
 							<p class="font-display text-[14px] leading-[20px] text-heading italic">
-								“Screen time naik 37% melewati pukul 20:00 — jeda 10 menit bisa membantu.”
+								“Waktu di Mindscape naik setelah pukul 20:00 — jeda 10 menit bisa membantu.”
 							</p>
 
 							{#if coachWhyOpen}

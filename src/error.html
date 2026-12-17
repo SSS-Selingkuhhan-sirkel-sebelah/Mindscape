@@ -3,15 +3,36 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light dark" />
 		<title>Terjadi kendala · Mindscape</title>
 		<style>
+			:root {
+				color-scheme: light dark;
+				--bg: #f3f6f8;
+				--surface: #fff;
+				--ink: #0b3547;
+				--muted: #475569;
+				--border: #d9e2e8;
+				--deep: #0b3547;
+				--teal: #14b8a6;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #07111f;
+					--surface: #0f1b2d;
+					--ink: #f1f5f9;
+					--muted: #94a3b8;
+					--border: #24344d;
+					--deep: #5eead4;
+				}
+			}
 			body {
 				margin: 0;
 				min-height: 100vh;
 				display: grid;
 				place-items: center;
-				background: #f3f6f8;
-				color: #0b3547;
+				background: var(--bg);
+				color: var(--ink);
 				font-family:
 					system-ui,
 					-apple-system,
@@ -20,39 +41,70 @@
 					sans-serif;
 			}
 			main {
-				width: min(92vw, 460px);
+				width: min(92vw, 480px);
 				padding: 32px;
-				border: 1px solid #d9e2e8;
-				border-radius: 20px;
-				background: #fff;
+				border: 1px solid var(--border);
+				border-radius: 22px;
+				background: var(--surface);
 				text-align: center;
-				box-shadow: 0 20px 48px -24px rgba(11, 53, 71, 0.28);
+				box-shadow: 0 24px 56px -28px rgba(11, 53, 71, 0.4);
+			}
+			.badge {
+				display: inline-block;
+				margin-bottom: 12px;
+				padding: 4px 10px;
+				border-radius: 999px;
+				background: color-mix(in srgb, var(--teal) 16%, transparent);
+				color: var(--teal);
+				font-size: 12px;
+				font-weight: 700;
 			}
 			h1 {
 				margin: 0 0 8px;
 				font-size: 24px;
 			}
 			p {
-				margin: 0 0 20px;
-				color: #475569;
+				margin: 0 0 22px;
+				color: var(--muted);
 				line-height: 1.6;
 			}
-			a {
-				display: inline-block;
+			.actions {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 10px;
+				justify-content: center;
+			}
+			a,
+			button {
+				border: 0;
+				cursor: pointer;
 				padding: 10px 18px;
 				border-radius: 999px;
-				background: #0b3547;
-				color: #fff;
-				text-decoration: none;
+				font: inherit;
 				font-weight: 600;
+				text-decoration: none;
+			}
+			.primary {
+				background: var(--deep);
+				color: #fff;
+			}
+			.secondary {
+				background: transparent;
+				border: 1px solid var(--border);
+				color: var(--ink);
 			}
 		</style>
 	</head>
 	<body>
 		<main>
+			<span class="badge">Kendala sementara</span>
 			<h1>Layanan sedang bermasalah</h1>
-			<p>Halaman ini gagal dimuat. Coba kembali beberapa saat lagi.</p>
-			<a href="/app">Kembali ke Dashboard</a>
+			<p>Halaman ini gagal dimuat. Datamu aman. Coba lagi, atau kembali ke halaman utama.</p>
+			<div class="actions">
+				<button class="primary" onclick="location.reload()">Coba lagi</button>
+				<a class="secondary" href="/">Beranda</a>
+				<a class="secondary" href="/bantuan">Bantuan</a>
+			</div>
 		</main>
 	</body>
 </html>

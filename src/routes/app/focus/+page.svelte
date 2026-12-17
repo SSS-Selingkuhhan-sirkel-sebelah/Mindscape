@@ -14,11 +14,11 @@
 		Sun,
 		Wind
 	} from '@lucide/svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { fade, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import Pill from '#lib/components/ui/Pill.svelte';
 	import HelpButton from '#lib/components/domain/HelpButton.svelte';
 	import FocusTimer from '#lib/components/domain/FocusTimer.svelte';
@@ -32,10 +32,17 @@
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { consent } from '#lib/stores/consent.svelte.js';
 	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
+	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { formatNumber } from '#lib/utils/format.js';
 	import { demoDataAllowed } from '#lib/utils/session.js';
+	import {
+		readFocusTasks,
+		writeFocusTasks,
+		readFocusNotes,
+		writeFocusNotes
+	} from '#lib/utils/focusLocal.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 	import { reveal } from '#lib/utils/reveal.js';
 	import type { FocusTask } from '#lib/types/domain.js';
@@ -55,19 +62,33 @@
 
 	let tasks = $state<FocusTask[]>(INITIAL_FOCUS_TASKS.map((t) => ({ ...t })));
 	let notes = $state('');
-	let taskIdentity = $state<string | null>(null);
+	let focusStorageKey = $state<string | null>(null);
 	const canUseDemo = $derived(demoDataAllowed(auth.sessionMode));
 
 	$effect(() => {
 		const key = `${auth.sessionMode}:${auth.user?.id ?? 'anon'}`;
-		if (taskIdentity === key) return;
-		taskIdentity = key;
-		tasks = auth.isPersonalAccount ? [] : INITIAL_FOCUS_TASKS.map((t) => ({ ...t }));
+		if (focusStorageKey === key) return;
+		focusStorageKey = key;
+		const savedTasks = readFocusTasks(auth.user?.id ?? null);
+		tasks =
+			savedTasks ?? (auth.isPersonalAccount ? [] : INITIAL_FOCUS_TASKS.map((t) => ({ ...t })));
+		notes = readFocusNotes(auth.user?.id ?? null);
+	});
+
+	$effect(() => {
+		if (!focusStorageKey) return;
+		writeFocusTasks(auth.user?.id ?? null, tasks);
+	});
+
+	$effect(() => {
+		if (!focusStorageKey) return;
+		writeFocusNotes(auth.user?.id ?? null, notes);
 	});
 	let quietMode = $state(false);
 	let signalOpen = $state(false);
 	let showMicroBreak = $state(false);
 	let mobileTab = $state<'catatan' | 'tugas' | 'sinyal'>('catatan');
+	let safetyPrompt = $state(false);
 	let timerStatus = $state<TimerStatus>('idle');
 
 	// Pengumpul statistik perilaku murni agregat di memori lokal (TIDAK menyimpan huruf/isi ketikan).
@@ -445,8 +466,9 @@
 	function handleNotesInput() {
 		// Deteksi safety deterministik (rule-based) tanpa LLM.
 		const res = checkSafetyText(notes);
-		if (res.triggered) {
-			void goto(resolve('/bantuan?from=catatan'));
+		if (res.triggered && !safetyPrompt) {
+			safetyPrompt = true;
+			void safetyStore.triggerManualHelp();
 		}
 	}
 
@@ -489,9 +511,11 @@
 			</div>
 
 			<!-- Kanan: Ambient + Mode Hening + Tema + Bantuan -->
-			<div class="flex items-center justify-end gap-1.5 sm:gap-2">
+			<div class="flex items-center justify-end gap-1 sm:gap-2">
 				<!-- Suara ambient sintetis (hujan / ombak / ruang hening) -->
-				<AmbientSoundControl />
+				<span class="hidden sm:inline-flex">
+					<AmbientSoundControl />
+				</span>
 
 				<!-- Tombol Mode Hening -->
 				<button
@@ -507,7 +531,7 @@
 					{:else}
 						<EyeOff class="size-3.5 shrink-0" aria-hidden="true" />
 					{/if}
-					<span>Mode Hening</span>
+					<span class="hidden sm:inline">Mode Hening</span>
 				</button>
 
 				<!-- Toggle tema -->
@@ -528,7 +552,9 @@
 				</button>
 
 				<!-- Tombol bantuan tenang (compact) -->
-				<HelpButton compact class="!size-9 !min-h-9" />
+				<span class="hidden sm:inline-flex">
+					<HelpButton compact class="!size-9 !min-h-9" />
+				</span>
 			</div>
 		</div>
 	</header>
@@ -628,6 +654,33 @@
 					class="min-h-[210px] w-full resize-y rounded-xl border border-border bg-canvas p-4 text-[15px] leading-relaxed text-ink placeholder:text-ink-3 transition-colors duration-[var(--dur-state)] focus:border-ocean focus:outline-none sm:min-h-[240px]"
 				></textarea>
 
+				{#if safetyPrompt}
+					<div
+						role="alert"
+						class="flex flex-col gap-3 rounded-xl border border-teal/40 bg-teal-subtle px-4 py-3.5 text-sm text-ink sm:flex-row sm:items-center sm:justify-between"
+					>
+						<div class="space-y-1">
+							<p class="font-semibold text-heading">Kamu tidak sendirian.</p>
+							<p class="text-xs leading-relaxed text-ink-2">
+								Catatanmu tetap aman di sini. Kalau kamu siap, buka ruang bantuan untuk kontak yang
+								bisa menemani sekarang.
+							</p>
+						</div>
+						<div class="flex shrink-0 flex-wrap gap-2">
+							<Button href={resolve('/bantuan?from=catatan')} variant="support" shape="pill">
+								Buka Ruang Bantuan
+							</Button>
+							<button
+								type="button"
+								onclick={() => (safetyPrompt = false)}
+								class="rounded-full px-3 text-xs font-medium text-ink-2 hover:text-heading"
+							>
+								Tutup pesan
+							</button>
+						</div>
+					</div>
+				{/if}
+
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<span class="inline-flex items-center gap-2 text-xs text-ink-2">
 						<span
@@ -656,7 +709,7 @@
 			<!-- Kartu Micro-break muncul tenang saat sesi selesai atau diminta -->
 			{#if showMicroBreak}
 				<div transition:slide={{ duration: motionSafe(DURATION.drawer), easing: cubicOut }}>
-					<MicroBreakCard />
+					<MicroBreakCard pausedBySafety={safetyStore.pausedQuests} />
 				</div>
 			{/if}
 		</div>

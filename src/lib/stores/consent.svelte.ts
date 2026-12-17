@@ -60,6 +60,7 @@ class ConsentStore {
 	loading = $state(false);
 	private identityKey = $state<string | null>(null);
 	private scopeKey = KEY;
+	private versions: Partial<Record<keyof ConsentState, number>> = {};
 
 	init() {
 		this.scopeKey = KEY;
@@ -132,14 +133,15 @@ class ConsentStore {
 
 	async saveKeyToApi(key: keyof ConsentState, value: boolean): Promise<boolean> {
 		const prev = this.state[key];
+		const version = (this.versions[key] ?? 0) + 1;
+		this.versions[key] = version;
 		this.setKey(key, value);
 		try {
 			const res = await updateConsents({ [CONSENT_KEY_TO_API[key]]: value });
-			this.applyFromApiMap(res.map);
+			if (this.versions[key] === version) this.applyFromApiMap(res.map);
 			return true;
 		} catch {
-			// Kembalikan state jika server menolak (mis. 401/jaringan), kecuali tetap izinkan lokal di luar auth.
-			this.setKey(key, prev);
+			if (this.versions[key] === version) this.setKey(key, prev);
 			return false;
 		}
 	}

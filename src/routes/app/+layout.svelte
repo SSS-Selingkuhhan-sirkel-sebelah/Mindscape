@@ -36,7 +36,7 @@
 		return () => productiveTime.stopTracking();
 	});
 
-	let redirecting = false;
+	let redirecting = $state(false);
 	function redirectToLogin() {
 		if (redirecting) return;
 		redirecting = true;
@@ -127,6 +127,11 @@
 						<Skeleton class="h-40 rounded-2xl" />
 						<Skeleton class="h-40 rounded-2xl" />
 					</div>
+				</div>
+			{:else if redirecting}
+				<div class="space-y-5" aria-busy="true" aria-label="Mengalihkan ke halaman masuk">
+					<Skeleton class="h-9 w-2/3 max-w-md" />
+					<Skeleton class="h-40 rounded-2xl" />
 				</div>
 			{:else}
 				{@render children()}

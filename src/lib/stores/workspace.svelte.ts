@@ -58,6 +58,20 @@ class WorkspaceStore {
 		this.inflightCoach = null;
 	}
 
+	invalidate() {
+		this.dashboard = null;
+		this.quests = null;
+		this.focusDna = null;
+		this.forecast = null;
+		this.weekly = null;
+		this.coachInsight = null;
+		this.loadedOnce = false;
+		this.networkError = null;
+		this.consentSignal = null;
+		this.consentMessage = null;
+		this.coachConsentSignal = null;
+	}
+
 	syncUser(nextUserId: string | null) {
 		if (nextUserId !== this.userId) {
 			this.reset();
@@ -67,7 +81,7 @@ class WorkspaceStore {
 
 	async loadCore(userId: string, force = false): Promise<void> {
 		this.syncUser(userId);
-		if (!force && this.loadedOnce && !this.networkError) return;
+		if (!force && this.loadedOnce && !this.networkError && !this.consentSignal) return;
 		if (this.inflightCore) return this.inflightCore;
 
 		this.loadingCore = true;
@@ -101,9 +115,7 @@ class WorkspaceStore {
 			if (dashRes.status === 'fulfilled') {
 				this.dashboard = dashRes.value;
 			} else if (!recordConsent(dashRes.reason, 'typing_dynamics')) {
-				if (isApiError(dashRes.reason) && dashRes.reason.status === 0) {
-					this.networkError = dashRes.reason.message;
-				}
+				if (isApiError(dashRes.reason)) this.networkError = dashRes.reason.message;
 			}
 
 			if (questsRes.status === 'fulfilled') {

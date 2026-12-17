@@ -34,6 +34,12 @@
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { formatNumber } from '#lib/utils/format.js';
 	import { demoDataAllowed } from '#lib/utils/session.js';
+	import {
+		readFocusSchedule,
+		writeFocusSchedule,
+		readFocusTasks,
+		writeFocusTasks
+	} from '#lib/utils/focusLocal.js';
 	import { reveal, revealGroup } from '#lib/utils/reveal.js';
 	import type { ConfidenceLevel } from '#lib/types/domain.js';
 
@@ -63,9 +69,10 @@
 	let consentBlockedSignal = $state<string | null>(null);
 	let loadError = $state<string | null>(null);
 
-	const focusDna = $derived(localFocusDna ?? workspace.focusDna);
+	const focusDna = $derived(consentBlockedSignal ? null : (localFocusDna ?? workspace.focusDna));
 
 	let acceptedTimes = $state<string[]>([]);
+	let scheduleStorageKey = $state<string | null>(null);
 	let rhythmMode = $state<'live' | 'baseline'>('baseline');
 	const currentHour = new Date().getHours();
 
@@ -151,10 +158,25 @@
 	);
 	const isUnder5Days = $derived(
 		isQaLearning ||
-			(isPersonal && (focusDna?.status !== 'siap' || (focusDna?.active_days ?? 0) < 5)) ||
-			(!auth.isAuthenticated && baselineStatus.activeDays < 5)
+			(isPersonal && focusDna?.status !== 'siap') ||
+			(!auth.isAuthenticated && baselineStatus.activeDays < 3)
 	);
-	const isFocusPreview = $derived(isPersonal && isUnder5Days);
+	const isFocusPreview = $derived(
+		isPersonal && isUnder5Days && !loadError && !consentBlockedSignal
+	);
+	const focusReasonText = $derived.by(() => {
+		if (!focusDna || focusDna.status === 'siap') return '';
+		if (focusDna.reason === 'hari_aktif_kurang') {
+			return `Butuh ${focusDna.min_active_days ?? 3} hari aktif; sekarang ${focusDna.active_days} hari.`;
+		}
+		if (focusDna.reason === 'variasi_jam_kurang') {
+			return 'Butuh variasi jam fokus minimal 2 jam berbeda.';
+		}
+		if (focusDna.reason === 'fitur_tidak_tersedia') {
+			return 'Sinyal fokus belum cukup. Aktifkan izin dan lanjutkan sesi Focus Room.';
+		}
+		return 'Data Focus Room belum cukup untuk membentuk ritme personal.';
+	});
 	const canUseDemoVisuals = $derived(canUseDemo || isFocusPreview);
 
 	const activeDaysCount = $derived.by(() => {
@@ -165,7 +187,7 @@
 	});
 
 	const minActiveDays = $derived(
-		auth.isAuthenticated && focusDna ? Math.max(1, focusDna.min_active_days || 5) : 5
+		auth.isAuthenticated && focusDna ? Math.max(1, focusDna.min_active_days || 3) : 3
 	);
 
 	const confidenceLevel = $derived.by<ConfidenceLevel>(() => {
@@ -247,6 +269,30 @@
 		return 10;
 	});
 
+	const rhythmSchedule = $derived.by<ScheduleDisplaySlot[]>(() => {
+		if (!remoteRhythm || remoteRhythm.status === 'belum_ada_data') return [];
+		const slots: ScheduleDisplaySlot[] = [];
+		const productive = remoteRhythm.productive_window;
+		const distraction = remoteRhythm.distraction_window;
+		if (productive) {
+			slots.push({
+				time: productive.label,
+				title: 'Tugas berat di jam produktif',
+				difficulty: 'berat',
+				note: `Rata-rata skor fokus ${Math.round(productive.avg_score)} dari ${productive.active_minutes} menit aktif.`
+			});
+		}
+		if (distraction) {
+			slots.push({
+				time: distraction.label,
+				title: 'Jeda atau tugas ringan',
+				difficulty: 'jeda',
+				note: 'Waktu rawan distraksi. Sisipkan jeda pendek atau tugas ringan.'
+			});
+		}
+		return slots;
+	});
+
 	const schedule = $derived.by<ScheduleDisplaySlot[]>(() => {
 		if (auth.isAuthenticated && focusDna?.schedule?.blocks?.length) {
 			return focusDna.schedule.blocks.map((b) => ({
@@ -256,6 +302,7 @@
 				note: b.reason
 			}));
 		}
+		if (rhythmSchedule.length > 0) return rhythmSchedule;
 		if (isPersonal && !isFocusPreview) return [];
 		const fallback = isUnder5Days ? DEFAULT_SCHEDULE_UNDER_5_DAYS : FOCUS_DNA_SCHEDULE;
 		return fallback.map((s) => ({
@@ -269,28 +316,77 @@
 	const scheduleNote = $derived(
 		auth.isAuthenticated && focusDna?.schedule?.note
 			? focusDna.schedule.note
-			: isPersonal && !isFocusPreview
-				? 'Jadwal personal belum tersedia. Teruskan sesi Focus Room agar pola ritmemu terbentuk.'
-				: isUnder5Days
-					? 'Panduan ritme umum sambil menunggu 5 hari data Focus DNA pribadimu.'
-					: 'Disusun otomatis menyesuaikan Jam Emas dan Jam Lesumu.'
+			: rhythmSchedule.length > 0
+				? 'Disusun dari jam produktif dan jam rawan distraksi Activity Tracking.'
+				: isPersonal && !isFocusPreview
+					? 'Jadwal personal belum tersedia. Teruskan sesi Focus Room agar pola ritmemu terbentuk.'
+					: isUnder5Days
+						? `Panduan ritme umum sambil menunggu ${minActiveDays} hari data Focus DNA pribadimu.`
+						: 'Disusun otomatis menyesuaikan Jam Emas dan Jam Lesumu.'
 	);
+
+	$effect(() => {
+		const key = `${auth.sessionMode}:${auth.user?.id ?? 'anon'}`;
+		if (scheduleStorageKey === key) return;
+		scheduleStorageKey = key;
+		acceptedTimes = readFocusSchedule(auth.user?.id ?? null);
+	});
+
+	$effect(() => {
+		if (!scheduleStorageKey) return;
+		writeFocusSchedule(auth.user?.id ?? null, acceptedTimes);
+	});
 
 	const allAccepted = $derived(
 		schedule.length > 0 && schedule.every((slot) => acceptedTimes.includes(slot.time))
 	);
 
+	function scheduleTaskId(time: string): string {
+		return `schedule-${time}`;
+	}
+
+	function addSlotToFocusRoom(slot: ScheduleDisplaySlot) {
+		const userId = auth.user?.id ?? null;
+		const existing = readFocusTasks(userId) ?? [];
+		const id = scheduleTaskId(slot.time);
+		if (existing.some((task) => task.id === id)) return;
+		writeFocusTasks(userId, [
+			{
+				id,
+				title: `${slot.title} (${slot.time})`,
+				category: slot.difficulty === 'berat' ? 'berat' : 'ringan',
+				done: false
+			},
+			...existing
+		]);
+	}
+
+	function removeSlotFromFocusRoom(time: string) {
+		const userId = auth.user?.id ?? null;
+		const existing = readFocusTasks(userId);
+		if (!existing) return;
+		writeFocusTasks(
+			userId,
+			existing.filter((task) => task.id !== scheduleTaskId(time))
+		);
+	}
+
 	function toggleSlot(time: string) {
+		const slot = schedule.find((item) => item.time === time);
 		if (acceptedTimes.includes(time)) {
 			acceptedTimes = acceptedTimes.filter((t) => t !== time);
+			removeSlotFromFocusRoom(time);
+			toast.push(`Slot ${time} dilepas dari daftar tugas.`, 'neutral');
 		} else {
 			acceptedTimes = [...acceptedTimes, time];
+			if (slot) addSlotToFocusRoom(slot);
 			toast.push(`Slot ${time} ditambahkan ke jadwal Focus Room.`, 'teal');
 		}
 	}
 
 	function acceptAll() {
 		acceptedTimes = schedule.map((s) => s.time);
+		for (const slot of schedule) addSlotToFocusRoom(slot);
 		toast.push('Semua usulan jadwal masuk ke daftar tugas Focus Room.', 'teal');
 	}
 
@@ -361,7 +457,7 @@
 					target={minActiveDays}
 					ctaHref={resolve('/app/focus')}
 					ctaLabel="Mulai Focus Room"
-					detail={`Sesi Focus Room 25 menit. Ritme personal aktif setelah ${minActiveDays} hari data terkumpul.`}
+					detail={`${focusReasonText || `Ritme personal aktif setelah ${minActiveDays} hari data terkumpul.`}`}
 				/>
 			{/if}
 			<ConfidenceBadge level={confidenceLevel} days={activeDaysCount} />

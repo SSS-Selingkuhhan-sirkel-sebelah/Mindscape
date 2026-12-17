@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { Sun, Moon, Monitor, LogOut, LogIn } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
+	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import HelpButton from '#lib/components/domain/HelpButton.svelte';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
@@ -18,7 +20,7 @@
 		try {
 			await auth.logout();
 			toast.push('Kamu sudah keluar dari sesi.', 'neutral');
-			await goto('/masuk');
+			await goto(resolve('/masuk'));
 		} catch {
 			toast.push('Gagal keluar dari sesi. Coba lagi sebentar.', 'amber');
 		} finally {
@@ -53,7 +55,11 @@
 		<div class="flex flex-col gap-2.5 sm:items-center lg:items-start lg:px-2 lg:py-1">
 			<BrandMark href="/" class="hidden text-heading lg:inline-flex" />
 			<BrandMark href="/" compact class="text-heading lg:hidden" />
-			{#if auth.isAuthenticated && auth.user}
+			{#if auth.isResolving}
+				<span class="hidden lg:block" aria-busy="true">
+					<Skeleton class="h-6 w-28 rounded-full" />
+				</span>
+			{:else if auth.isAuthenticated && auth.user}
 				<span
 					class="font-metric hidden max-w-full items-center truncate rounded-full border border-border bg-subtle/75 px-2.5 py-1 text-[12px] leading-4 text-ink-2 lg:inline-flex"
 					title={auth.user.email ?? auth.user.displayName}
@@ -66,7 +72,7 @@
 				</span>
 			{:else}
 				<a
-					href="/masuk"
+					href={resolve('/masuk')}
 					class="font-metric hidden items-center gap-1.5 rounded-full border border-border bg-subtle/75 px-2.5 py-1 text-[12px] leading-4 text-ocean transition-colors hover:border-ocean/40 lg:inline-flex"
 				>
 					<LogIn class="size-3" aria-hidden="true" />
@@ -80,7 +86,7 @@
 				{@const active = isNavActive(item, page.url.pathname)}
 				{@const Icon = item.icon}
 				<a
-					href={item.href}
+					href={resolve(item.href)}
 					aria-current={active ? 'page' : undefined}
 					title={item.label}
 					class="press flex min-h-11 items-center rounded-xl text-sm font-semibold transition-colors duration-[var(--dur-state)] sm:justify-center sm:px-0 lg:justify-start lg:px-4 {active

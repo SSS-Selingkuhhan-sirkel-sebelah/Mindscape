@@ -2,12 +2,14 @@
 	import { onMount } from 'svelte';
 	import { ArrowLeft, ArrowRight, CircleAlert, LogOut, Sun, Moon, Monitor } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
 	import WaveArt from '#lib/components/domain/WaveArt.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import TextField from '#lib/components/ui/TextField.svelte';
+	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { isApiError } from '#lib/api/client.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
@@ -26,9 +28,11 @@
 	let showSwitchToLoginHint = $state(false);
 
 	const qaError = $derived(page.url.searchParams.get('state') === 'error');
+	const isAuthResolving = $derived(auth.isResolving);
 	const nextPath = $derived(safeNextPath(page.url.searchParams.get('next')));
 	const displayError = $derived(
-		formError ?? (qaError ? 'Email atau kata sandi belum cocok. Periksa kembali lalu coba lagi.' : undefined)
+		formError ??
+			(qaError ? 'Email atau kata sandi belum cocok. Periksa kembali lalu coba lagi.' : undefined)
 	);
 
 	onMount(() => {
@@ -116,6 +120,7 @@
 					password
 				});
 				toast.push('Akun berhasil dibuat. Atur izin privasimu terlebih dahulu.', 'teal');
+				// eslint-disable-next-line svelte/no-navigation-without-resolve
 				await goto(`/onboarding?next=${encodeURIComponent(nextPath)}`);
 			} else {
 				const profile = await auth.login({
@@ -123,6 +128,7 @@
 					password
 				});
 				toast.push(`Selamat datang kembali, ${profile.displayName}.`, 'teal');
+				// eslint-disable-next-line svelte/no-navigation-without-resolve
 				await goto(nextPath);
 			}
 		} catch (err) {
@@ -140,6 +146,7 @@
 		try {
 			await auth.startDemo();
 			toast.push('Sesi Mode Demo 30 hari siap digunakan.', 'teal');
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
 			await goto(nextPath);
 		} catch (err) {
 			formError = formatApiAuthError(err, 'demo');
@@ -172,14 +179,18 @@
 		<div
 			class="absolute -top-24 left-1/2 h-[340px] w-[620px] -translate-x-1/2 rounded-full bg-ocean/14 blur-3xl"
 		></div>
-		<div class="absolute right-[-12%] bottom-16 h-[280px] w-[420px] rounded-full bg-teal/14 blur-3xl"></div>
+		<div
+			class="absolute right-[-12%] bottom-16 h-[280px] w-[420px] rounded-full bg-teal/14 blur-3xl"
+		></div>
 		<WaveArt variant="strip" marker={null} class="hidden opacity-50 sm:block" />
 	</div>
 
 	<!-- Top bar ringkas -->
 	<header class="relative z-10 w-full border-b border-border/70 bg-surface/75 backdrop-blur-md">
-		<div class="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-2 px-4 sm:h-16 sm:px-8">
-			<BrandMark href="/" />
+		<div
+			class="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-2 px-4 sm:h-16 sm:px-8"
+		>
+			<BrandMark href={resolve('/')} />
 			<div class="flex items-center gap-1 sm:gap-2">
 				<button
 					type="button"
@@ -196,7 +207,7 @@
 					{/if}
 				</button>
 				<a
-					href="/"
+					href={resolve('/')}
 					class="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-2 transition-colors hover:bg-subtle hover:text-heading sm:min-h-11"
 				>
 					<ArrowLeft class="size-4" aria-hidden="true" />
@@ -254,7 +265,9 @@
 				</button>
 			</div>
 
-			<h1 class="font-display text-center text-[26px] leading-[1.2] font-medium text-heading sm:text-[28px]">
+			<h1
+				class="font-display text-center text-[26px] leading-[1.2] font-medium text-heading sm:text-[28px]"
+			>
 				{#if tab === 'masuk'}
 					Selamat datang <AccentText>kembali.</AccentText>
 				{:else}
@@ -262,17 +275,24 @@
 				{/if}
 			</h1>
 
-			{#if auth.isAuthenticated && auth.user}
+			{#if isAuthResolving}
+				<div class="rounded-xl border border-border bg-subtle px-3.5 py-2.5" aria-busy="true">
+					<Skeleton lines={1} label="Memulihkan sesi" />
+				</div>
+			{:else if auth.isAuthenticated && auth.user}
 				<div
 					class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal/35 bg-teal-subtle/80 px-3.5 py-2.5 text-xs text-ink"
 				>
 					<span>
-						Masuk sebagai <strong class="font-semibold text-heading">{auth.user.displayName}</strong>
+						Masuk sebagai <strong class="font-semibold text-heading">
+							{auth.user.displayName}
+						</strong>
 						{#if auth.user.isDemo}
 							<span class="font-metric text-teal">(Demo)</span>
 						{/if}
 					</span>
 					<div class="flex items-center gap-2">
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 						<a href={nextPath} class="font-semibold text-ocean hover:underline">Lanjut</a>
 						<button
 							type="button"
@@ -340,32 +360,49 @@
 					class="auth-field"
 				/>
 
-				<Button type="submit" variant="deep" shape="pill" block size="lg" loading={submitting} icon={ArrowRight} class="mt-1">
+				<Button
+					type="submit"
+					variant="deep"
+					shape="pill"
+					block
+					size="lg"
+					loading={submitting}
+					disabled={startingDemo || isAuthResolving}
+					icon={ArrowRight}
+					class="mt-1"
+				>
 					{tab === 'daftar' ? 'Daftar' : 'Masuk'}
 				</Button>
 			</form>
 
-			<div class="flex items-center gap-3">
-				<span class="h-px flex-1 bg-border/80"></span>
-				<span class="font-metric text-[11px] text-ink-3">atau</span>
-				<span class="h-px flex-1 bg-border/80"></span>
-			</div>
+			{#if !auth.isAuthenticated && !isAuthResolving}
+				<div class="flex items-center gap-3">
+					<span class="h-px flex-1 bg-border/80"></span>
+					<span class="font-metric text-[11px] text-ink-3">atau</span>
+					<span class="h-px flex-1 bg-border/80"></span>
+				</div>
 
-			<Button
-				variant="outline"
-				shape="pill"
-				block
-				loading={startingDemo}
-				disabled={submitting}
-				onclick={startDemo}
-				class="bg-surface/70 backdrop-blur-sm hover:border-ocean/40 hover:bg-surface"
-			>
-				{startingDemo ? 'Menyiapkan data demo…' : 'Coba Mode Demo'}
-			</Button>
+				<Button
+					variant="outline"
+					shape="pill"
+					block
+					loading={startingDemo}
+					disabled={submitting || isAuthResolving}
+					onclick={startDemo}
+					class="bg-surface/70 backdrop-blur-sm hover:border-ocean/40 hover:bg-surface"
+				>
+					{startingDemo ? 'Menyiapkan data demo…' : 'Coba Mode Demo'}
+				</Button>
+			{/if}
 		</section>
 
 		<p class="mt-6 text-center text-xs text-ink-3">
-			<a href="/bantuan" class="text-teal transition-colors hover:underline underline-offset-4">Butuh bantuan?</a>
+			<a
+				href={resolve('/bantuan')}
+				class="text-teal transition-colors hover:underline underline-offset-4"
+			>
+				Butuh bantuan?
+			</a>
 		</p>
 	</main>
 </div>
@@ -433,7 +470,11 @@
 		-webkit-backdrop-filter: blur(16px) saturate(160%);
 	}
 	.auth-tab-pill {
-		background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(240, 249, 255, 0.86) 100%);
+		background: linear-gradient(
+			180deg,
+			rgba(255, 255, 255, 0.96) 0%,
+			rgba(240, 249, 255, 0.86) 100%
+		);
 		border: 1px solid rgba(2, 132, 199, 0.28);
 		box-shadow:
 			0 6px 16px -6px rgba(2, 132, 199, 0.28),

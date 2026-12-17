@@ -47,6 +47,8 @@
 	} from '#lib/api/coach.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { workspace } from '#lib/stores/workspace.svelte.js';
+	import { consent } from '#lib/stores/consent.svelte.js';
+	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { TODAY_SUMMARY } from '#lib/mock/demo.js';
 	import { COACH_DATA } from '#lib/mock/features.js';
@@ -484,6 +486,7 @@
 				typing_dynamics: true,
 				coach_llm: true
 			});
+			consent.applyFromApiMap(consents.map);
 			missingConsentSignal = null;
 			toast.push('Izin Coach AI diaktifkan.', 'teal');
 			await loadWorkspace(undefined, true);
@@ -519,8 +522,10 @@
 
 	function handleSafetyTriggered(nextSafety: SafetyStatusData) {
 		safetyStatus = nextSafety;
+		safetyStore.setStatus(nextSafety);
 		if (questsData) {
 			questsData = { ...questsData, pausedBySafety: true };
+			workspace.quests = questsData;
 		}
 		toast.push('Mode bantuan aktif. Recharge Quest dijeda sementara.', 'teal');
 	}
@@ -532,10 +537,13 @@
 		try {
 			const updated = await acknowledgeSafetyEvent(eventId);
 			safetyStatus = updated;
+			safetyStore.setStatus(updated);
 			toast.push('Jeda bantuan ditutup. Langkah harian diaktifkan kembali.', 'teal');
 			// Muat ulang quest setelah safety event ditutup sesuai collection.
 			const refreshedQuests = await fetchQuestsToday();
 			questsData = refreshedQuests;
+			workspace.quests = refreshedQuests;
+			workspace.invalidate();
 		} catch (err) {
 			toast.push(isApiError(err) ? err.message : 'Gagal menutup status bantuan.', 'amber');
 		} finally {
@@ -561,6 +569,7 @@
 						q.logId === logId ? { ...q, status: result.status } : q
 					)
 				};
+				workspace.quests = questsData;
 			}
 			const toastCopy: Record<QuestAction, string> = {
 				mulai: 'Langkah dimulai.',
@@ -878,17 +887,23 @@
 					</div>
 
 					{#if dataFormat === 'ringkas'}
-						<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-							{#each contextTiles as tile (tile.label)}
-								<div class="rounded-xl border border-border bg-canvas px-3 py-2">
-									<p class="text-[11px] text-ink-3">{tile.label}</p>
-									<p class="mt-0.5 flex items-baseline gap-1.5">
-										<span class="font-metric text-sm font-semibold {tile.tone}">{tile.value}</span>
-										<span class="font-metric text-[11px] text-ink-3">{tile.sub}</span>
-									</p>
-								</div>
-							{/each}
-						</div>
+						{#if insightLoading && !coachInsight}
+							<div aria-busy="true"><Skeleton lines={3} label="Memuat konteks Coach" /></div>
+						{:else}
+							<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+								{#each contextTiles as tile (tile.label)}
+									<div class="rounded-xl border border-border bg-canvas px-3 py-2">
+										<p class="text-[11px] text-ink-3">{tile.label}</p>
+										<p class="mt-0.5 flex items-baseline gap-1.5">
+											<span class="font-metric text-sm font-semibold {tile.tone}">
+												{tile.value}
+											</span>
+											<span class="font-metric text-[11px] text-ink-3">{tile.sub}</span>
+										</p>
+									</div>
+								{/each}
+							</div>
+						{/if}
 					{:else}
 						<pre
 							class="font-metric max-h-56 overflow-auto rounded-xl border border-border bg-canvas p-3 text-[11px] leading-relaxed text-ink">{jsonPreview}</pre>

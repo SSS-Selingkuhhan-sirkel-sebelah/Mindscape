@@ -225,7 +225,7 @@
 		}
 	}
 
-	async function handleQuestRespond(logId: string, action: QuestAction) {
+	async function handleQuestRespond(logId: string, action: QuestAction): Promise<boolean> {
 		try {
 			let result;
 			try {
@@ -254,13 +254,14 @@
 				lewati: 'Langkah ringan dilewati.'
 			};
 			toast.push(toastCopy[action], action === 'selesai' ? 'teal' : 'neutral');
+			return true;
 		} catch (err) {
 			if (isApiError(err)) {
 				if (err.code === 'SAFETY_ACTIVE') {
 					toast.push('Langkah ringan dijeda karena ruang bantuan aktif.', 'amber');
 					const [, qRes] = await Promise.allSettled([safetyStore.refresh(), fetchQuestsToday()]);
 					if (qRes.status === 'fulfilled') workspace.quests = qRes.value;
-					return;
+					return false;
 				}
 				if (err.code === 'QUEST_COMPLETED') {
 					if (workspace.quests) {
@@ -271,12 +272,13 @@
 							)
 						};
 					}
-					return;
+					return true;
 				}
 				toast.push(err.message, 'amber');
 			} else {
 				toast.push('Gagal mengirim status langkah ke server.', 'amber');
 			}
+			return false;
 		}
 	}
 
@@ -429,15 +431,20 @@
 	const primaryLiveFactors = $derived(liveFactors.slice(0, 2));
 	const extraLiveFactors = $derived(liveFactors.slice(2));
 
-	// Persentase bar komparatif terhadap baseline (mode demo preview)
-	const screenTimeMaxScale = $derived(
-		Math.max(TODAY_SUMMARY.screenTime.hours, TODAY_SUMMARY.screenTime.baselineHours) * 1.15
+	// Waktu aktif di Mindscape dari Activity Tracking, bukan screen time perangkat.
+	const mindscapeActiveHours = $derived.by(() => {
+		const remoteSeconds = productiveTime.remoteToday?.active_seconds ?? 0;
+		return Math.max(remoteSeconds, productiveTime.todayActiveSeconds) / 3600;
+	});
+	const mindscapeTargetHours = $derived(
+		Math.max(0.5, (productiveTime.remoteToday?.target_minutes ?? 120) / 60)
 	);
-	const screenTimeBarPct = $derived(
-		Math.min(100, Math.round((TODAY_SUMMARY.screenTime.hours / screenTimeMaxScale) * 100))
+	const mindscapeMaxScale = $derived(Math.max(mindscapeActiveHours, mindscapeTargetHours) * 1.15);
+	const mindscapeBarPct = $derived(
+		Math.min(100, Math.round((mindscapeActiveHours / mindscapeMaxScale) * 100))
 	);
-	const screenTimeBaselinePct = $derived(
-		Math.min(95, Math.round((TODAY_SUMMARY.screenTime.baselineHours / screenTimeMaxScale) * 100))
+	const mindscapeTargetPct = $derived(
+		Math.min(95, Math.round((mindscapeTargetHours / mindscapeMaxScale) * 100))
 	);
 
 	const sleepBarPct = $derived(
@@ -834,7 +841,7 @@
 							<h2
 								class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
 							>
-								Screen time meningkat dan pindah tab lebih sering sejak 20:00 —
+								Waktu di Mindscape dan pindah tab meningkat sejak 20:00 —
 								<AccentText tone="amber">ambil jeda 10 menit</AccentText> sebelum lanjut.
 							</h2>
 						{/if}
@@ -986,13 +993,13 @@
 								</button>
 
 								<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-									<!-- Sinyal 1: Screen time -->
+									<!-- Sinyal 1: Waktu di Mindscape -->
 									<div class="flex flex-col gap-1.5">
 										<div class="font-metric flex items-center justify-between text-xs">
-											<span class="text-on-deep-2">Screen time</span>
+											<span class="text-on-deep-2">Waktu di Mindscape</span>
 											<span class="font-medium text-white">
-												{formatNumber(TODAY_SUMMARY.screenTime.hours, 1)}j vs {formatNumber(
-													TODAY_SUMMARY.screenTime.baselineHours,
+												{formatNumber(mindscapeActiveHours, 1)}j aktif vs target {formatNumber(
+													mindscapeTargetHours,
 													1
 												)}j
 											</span>
@@ -1000,20 +1007,20 @@
 										<div class="relative h-2 w-full rounded-full bg-white/15">
 											<div
 												class="h-full rounded-full bg-[#38BDF8] transition-[width] duration-500 ease-out"
-												style="width: {screenTimeBarPct}%;"
+												style="width: {mindscapeBarPct}%;"
 											></div>
 											<span
 												class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-												style="left: {screenTimeBaselinePct}%;"
+												style="left: {mindscapeTargetPct}%;"
 												aria-hidden="true"
 											></span>
 										</div>
 										<div class="relative h-3.5">
 											<span
 												class="font-metric absolute -translate-x-1/2 text-[11px] leading-none text-on-deep-2"
-												style="left: {screenTimeBaselinePct}%;"
+												style="left: {mindscapeTargetPct}%;"
 											>
-												Baseline
+												Target
 											</span>
 										</div>
 									</div>
@@ -1155,6 +1162,13 @@
 		<MicroBreakCard
 			layout="banner"
 			remoteQuests={isLive ? questsData?.quests : undefined}
+			remoteLoaded={isLive && Boolean(questsData)}
+			onReload={isLive
+				? async () => {
+						const res = await fetchQuestsToday();
+						workspace.quests = res;
+					}
+				: undefined}
 			pausedBySafety={questsPausedBySafety}
 			onQuestRespond={isLive ? handleQuestRespond : undefined}
 		/>

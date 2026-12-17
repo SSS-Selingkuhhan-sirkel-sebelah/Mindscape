@@ -9,9 +9,10 @@ import {
 	BarChart3
 } from '@lucide/svelte';
 import type { IconComponent } from '#lib/types/ui.js';
+import type { RouteId } from '$app/types';
 
 export interface NavItem {
-	href: string;
+	href: RouteId;
 	label: string;
 	shortLabel?: string;
 	icon: IconComponent;

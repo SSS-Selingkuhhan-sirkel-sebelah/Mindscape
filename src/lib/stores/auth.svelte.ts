@@ -15,6 +15,7 @@ import { checkin } from '#lib/stores/checkin.svelte.js';
 import { consent } from '#lib/stores/consent.svelte.js';
 import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
 import { workspace } from '#lib/stores/workspace.svelte.js';
+import { logSession } from '#lib/utils/sessionLog.js';
 
 export type AuthStatus = 'idle' | 'loading' | 'authenticated' | 'guest';
 
@@ -56,7 +57,9 @@ class AuthStore {
 	init() {
 		if (this.#listeningExpiry || typeof window === 'undefined') return;
 		this.#listeningExpiry = true;
-		window.addEventListener('mindscape:auth-expired', () => {
+		window.addEventListener('mindscape:auth-expired', (event) => {
+			const detail = (event as CustomEvent<{ reason?: string }>).detail;
+			logSession('auth_expired_event', detail?.reason ?? 'unknown');
 			if (!this.isAuthenticated) return;
 			this.user = null;
 			this.demoExpiresAt = null;
@@ -77,6 +80,7 @@ class AuthStore {
 		this.#inflightHydrate = (async () => {
 			try {
 				const profile = await fetchCurrentUser();
+				logSession('hydrate_ok');
 				this.user = profile;
 				this.status = 'authenticated';
 				this.hydrateError = null;
@@ -84,6 +88,7 @@ class AuthStore {
 				return profile;
 			} catch (err) {
 				if (isApiError(err) && err.status === 401) {
+					logSession('hydrate_guest', '401');
 					this.user = null;
 					this.demoExpiresAt = null;
 					this.status = 'guest';
@@ -91,13 +96,20 @@ class AuthStore {
 					this.applyIdentity(null);
 					return null;
 				}
-				// Gangguan jaringan sementara: jangan tampilkan data demo seolah itu akun.
-				this.user = null;
-				this.status = 'idle';
+				// Gangguan jaringan/sementara: jangan hapus sesi yang sedang aktif.
+				const previousUser = this.user;
+				logSession('hydrate_transient', isApiError(err) ? `${err.status}:${err.code}` : 'unknown');
 				this.hydrateError =
 					isApiError(err) && err.message
 						? err.message
 						: 'Gagal memulihkan sesi. Periksa koneksi lalu coba lagi.';
+				if (previousUser) {
+					this.user = previousUser;
+					this.status = 'authenticated';
+					return previousUser;
+				}
+				this.user = null;
+				this.status = 'idle';
 				this.applyIdentity(null);
 				return null;
 			} finally {
@@ -151,6 +163,7 @@ class AuthStore {
 	}
 
 	async logout(): Promise<void> {
+		logSession('logout_manual');
 		this.hydrateError = null;
 		try {
 			await logoutAccount();

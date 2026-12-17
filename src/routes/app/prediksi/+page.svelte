@@ -23,8 +23,13 @@
 		type DashboardTodayResponse
 	} from '#lib/api/mindscape.js';
 	import { fetchQuestsToday, respondQuest, type QuestItem } from '#lib/api/coach.js';
-	import { TODAY_SUMMARY, formatIndonesianDate, formatShortDate } from '#lib/mock/demo.js';
-	import { FORECAST_DATA, type ForecastPoint } from '#lib/mock/should.js';
+	import {
+		TODAY_SUMMARY,
+		formatIndonesianDate,
+		formatShortDate,
+		getCurrentCalendarDate
+	} from '#lib/mock/demo.js';
+	import { buildForecastPreview, type ForecastPoint } from '#lib/mock/should.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
 	import { workspace } from '#lib/stores/workspace.svelte.js';
@@ -136,6 +141,9 @@
 		})();
 	});
 
+	const anchorDateIso = $derived(forecast?.generated_on || getCurrentCalendarDate());
+	const previewForecast = $derived(buildForecastPreview(anchorDateIso));
+
 	const isLiveMode = $derived(
 		auth.isAuthenticated && forecast !== null && forecast.status === 'siap'
 	);
@@ -156,6 +164,13 @@
 		isPersonal && isUnder14Days && !loadError && !consentBlockedSignal
 	);
 	const canUseDemoVisuals = $derived(canUseDemo || isPredictionPreview);
+
+	const forecastMethodLabel = $derived.by(() => {
+		if (!isLiveMode || !forecast?.method) return null;
+		if (forecast.method === 'holt_winters') return 'Holt-Winters 7 hari';
+		if (forecast.method === 'linear_regression') return 'Regresi linear';
+		return forecast.method;
+	});
 
 	const dataDaysCount = $derived.by(() => {
 		if (qaState === 'learning') return Math.min(baselineStatus.activeDays, 6);
@@ -191,33 +206,35 @@
 		if (isLiveMode && forecast?.summary) {
 			return normalizeRiskPercent(forecast.summary.peak_risk ?? forecast.summary.average_risk ?? 0);
 		}
-		return canUseDemoVisuals ? FORECAST_DATA.riskPct : 0;
+		return canUseDemo ? previewForecast.riskPct : 0;
 	});
 
 	const avgRiskPct = $derived.by(() => {
 		if (isLiveMode && forecast?.summary) {
 			return normalizeRiskPercent(forecast.summary.average_risk ?? 0);
 		}
-		return canUseDemoVisuals ? FORECAST_DATA.riskPct : 0;
+		return canUseDemo ? previewForecast.riskPct : 0;
 	});
 
 	const peakDateLabel = $derived.by(() => {
 		if (isLiveMode && forecast?.summary?.peak_date) {
 			return formatShortDate(forecast.summary.peak_date);
 		}
-		return canUseDemoVisuals ? FORECAST_DATA.peakDayLabel : '—';
+		return canUseDemo ? previewForecast.peakDayLabel : '—';
 	});
 
 	const peakDateLongLabel = $derived.by(() => {
 		if (isLiveMode && forecast?.summary?.peak_date) {
 			return formatIndonesianDate(forecast.summary.peak_date);
 		}
-		return canUseDemoVisuals ? FORECAST_DATA.peakDayLabel : '—';
+		return canUseDemo ? previewForecast.peakDayLabel : '—';
 	});
 
 	const directionLabel = $derived.by(() => {
 		if (!isLiveMode || !forecast?.summary?.direction) {
-			return isPersonal ? 'Menunggu data' : 'Tren naik 5 hari (Drift)';
+			return isPersonal
+				? `Progres ${dataDaysCount}/${targetDaysCount} hari`
+				: 'Tren naik 5 hari (Drift)';
 		}
 		const dir = forecast.summary.direction.toLowerCase();
 		if (dir.includes('naik') || dir.includes('up') || dir.includes('meningkat'))
@@ -227,19 +244,21 @@
 		return 'Tren stabil';
 	});
 
-	const riskTone = $derived<'amber' | 'teal'>(peakRiskPct >= 60 ? 'amber' : 'teal');
+	const riskTone = $derived<'amber' | 'teal'>(
+		isPersonal && !isLiveMode ? 'teal' : peakRiskPct >= 60 ? 'amber' : 'teal'
+	);
 
 	const riskStatusLabel = $derived.by(() => {
 		if (isLiveMode && forecast?.summary?.risk_level) {
 			const lvl = forecast.summary.risk_level;
 			return `Risiko ${lvl} · ${peakRiskPct}%`;
 		}
-		return isPersonal ? 'Menunggu data' : `Risiko meningkat · ${peakRiskPct}%`;
+		return isPersonal ? 'Mengumpulkan data' : `Risiko meningkat · ${peakRiskPct}%`;
 	});
 
 	const chartPoints = $derived.by<ForecastPoint[]>(() => {
 		if (!isLiveMode || !forecast || forecast.status !== 'siap') {
-			return canUseDemoVisuals ? FORECAST_DATA.points : [];
+			return canUseDemoVisuals ? previewForecast.points : [];
 		}
 
 		const forecastPoints: ForecastPoint[] = (forecast.forecast ?? []).map((f) => ({
@@ -350,9 +369,9 @@
 			});
 		}
 
-		if (!canUseDemoVisuals) return [];
+		if (!canUseDemo) return [];
 
-		return FORECAST_DATA.drivers.map((item, idx) => ({
+		return previewForecast.drivers.map((item, idx) => ({
 			id: item.id,
 			label: item.label,
 			badge: `Kontribusi ${item.weight}`,
@@ -512,6 +531,13 @@
 					>
 						{directionLabel}
 					</span>
+					{#if forecastMethodLabel}
+						<span
+							class="font-metric inline-flex items-center rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs text-on-deep-2"
+						>
+							{forecastMethodLabel}
+						</span>
+					{/if}
 				</div>
 
 				<div class="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-[1.65fr_1fr]">
@@ -525,67 +551,115 @@
 							</AccentText>
 							dengan proyeksi puncak {peakRiskPct}% (rata-rata 7 hari {avgRiskPct}%).
 						</h2>
+					{:else if isPersonal}
+						<div class="space-y-2">
+							<h2
+								class="font-display text-[22px] leading-[1.34] font-medium text-on-deep sm:text-[26px]"
+							>
+								{forecast?.feedback?.title ?? 'Proyeksi 7 hari sedang mempelajari pola pribadimu.'}
+							</h2>
+							<p class="text-sm leading-relaxed text-on-deep-2">
+								{forecast?.feedback?.message ??
+									`Isi check-in harian atau aktifkan Focus Room minimal ${targetDaysCount} hari agar proyeksi 7 hari ke depan terbentuk dari datamu sendiri.`}
+							</p>
+						</div>
 					{:else}
 						<h2
 							class="font-display text-[22px] leading-[1.34] font-medium text-on-deep sm:text-[26px]"
 						>
 							Jika pola tidur &lt; 6 jam berlanjut, beban stres diprediksi melewati
 							<AccentText tone="amber">ambang waspada</AccentText>
-							pada {FORECAST_DATA.peakDayLabel} (skor {FORECAST_DATA.peakScore}).
+							pada {previewForecast.peakDayLabel} (skor {previewForecast.peakScore}).
 						</h2>
 					{/if}
 
 					<div
 						class="flex flex-col items-start gap-3 lg:items-end lg:border-l lg:border-white/15 lg:pl-6"
 					>
-						<div class="flex items-baseline gap-2.5">
-							<span
-								class="font-display text-[48px] leading-none font-medium text-on-deep sm:text-[56px]"
-							>
-								<CountUp value={peakRiskPct} />%
-							</span>
-							<span class="font-metric text-xs text-on-deep-2">
-								{isLiveMode ? 'Puncak risiko 7 hari' : 'Risiko burnout 7 hari'}
-							</span>
-						</div>
+						{#if isPersonal && !isLiveMode}
+							<div class="flex items-baseline gap-2.5">
+								<span
+									class="font-display text-[44px] leading-none font-medium text-on-deep sm:text-[52px]"
+								>
+									{dataDaysCount}<span class="text-[24px] text-on-deep-2">/{targetDaysCount}</span>
+								</span>
+								<span class="font-metric text-xs text-on-deep-2"> hari menuju proyeksi </span>
+							</div>
 
-						<div
-							class="font-metric flex flex-wrap items-center gap-2 text-xs leading-none text-on-deep-2 lg:flex-nowrap lg:justify-end"
-						>
-							{#if isLiveMode}
+							<div
+								class="font-metric flex flex-wrap items-center gap-2 text-xs leading-none text-on-deep-2 lg:justify-end"
+							>
+								{#if forecast?.feedback?.highlights?.length}
+									{#each forecast.feedback.highlights.slice(0, 2) as hl (hl)}
+										<span
+											class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+										>
+											{hl}
+										</span>
+									{/each}
+								{:else}
+									<span
+										class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+									>
+										Butuh +{daysNeededCount} hari lagi
+									</span>
+								{/if}
 								<span
-									class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+									class="whitespace-nowrap rounded-full border border-teal/40 bg-teal/20 px-2.5 py-1 text-[#99F6E4]"
 								>
-									Puncak {peakDateLabel}
+									Horizon 7 hari ke depan
 								</span>
+							</div>
+						{:else}
+							<div class="flex items-baseline gap-2.5">
 								<span
-									class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+									class="font-display text-[48px] leading-none font-medium text-on-deep sm:text-[56px]"
 								>
-									Rata-rata {avgRiskPct}%
+									<CountUp value={peakRiskPct} />%
 								</span>
-								<span
-									class="whitespace-nowrap rounded-full border border-[#FBBF24]/40 bg-[#F59E0B]/20 px-2.5 py-1 text-[#FDE68A]"
-								>
-									Ambang {FORECAST_DATA.personalThreshold}
+								<span class="font-metric text-xs text-on-deep-2">
+									{isLiveMode ? 'Puncak risiko 7 hari' : 'Risiko burnout 7 hari'}
 								</span>
-							{:else}
-								<span
-									class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
-								>
-									Tidur −1,5j
-								</span>
-								<span
-									class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
-								>
-									Pindah tab +140%
-								</span>
-								<span
-									class="whitespace-nowrap rounded-full border border-[#FBBF24]/40 bg-[#F59E0B]/20 px-2.5 py-1 text-[#FDE68A]"
-								>
-									Ambang {FORECAST_DATA.personalThreshold}
-								</span>
-							{/if}
-						</div>
+							</div>
+
+							<div
+								class="font-metric flex flex-wrap items-center gap-2 text-xs leading-none text-on-deep-2 lg:flex-nowrap lg:justify-end"
+							>
+								{#if isLiveMode}
+									<span
+										class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+									>
+										Puncak {peakDateLabel}
+									</span>
+									<span
+										class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+									>
+										Rata-rata {avgRiskPct}%
+									</span>
+									<span
+										class="whitespace-nowrap rounded-full border border-[#FBBF24]/40 bg-[#F59E0B]/20 px-2.5 py-1 text-[#FDE68A]"
+									>
+										Ambang {previewForecast.personalThreshold}
+									</span>
+								{:else}
+									<span
+										class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+									>
+										Tidur −1,5j
+									</span>
+									<span
+										class="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-1"
+									>
+										Pindah tab +140%
+									</span>
+									<span
+										class="whitespace-nowrap rounded-full border border-[#FBBF24]/40 bg-[#F59E0B]/20 px-2.5 py-1 text-[#FDE68A]"
+									>
+										Ambang {previewForecast.personalThreshold}
+									</span>
+								{/if}
+							</div>
+						{/if}
 					</div>
 				</div>
 			</DeepPanel>
@@ -593,7 +667,14 @@
 
 		<!-- 3. Grafik Proyeksi 7 Hari -->
 		<div use:reveal={{ delay: 0.05 }}>
-			<ForecastChart points={chartPoints} threshold={FORECAST_DATA.personalThreshold} />
+			<ForecastChart
+				points={chartPoints}
+				threshold={previewForecast.personalThreshold}
+				anchorDate={anchorDateIso}
+				previewNotice={isPredictionPreview
+					? 'Ilustrasi contoh (hari ini + 7 hari ke depan) · Proyeksi pribadimu aktif setelah 7 hari data terkumpul.'
+					: null}
+			/>
 		</div>
 
 		<!-- 4. Lower 2-Column Tactile Cards (55% Faktor Pendorong & Pola / 45% Langkah Pencegahan Ringan) -->

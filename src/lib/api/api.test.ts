@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, mock } from 'bun:test';
 import { ApiError, apiRequest } from './client.js';
 import { fetchCheckins, upsertCheckin } from './mindscape.js';
 import { sendCoachChat, updateConsents } from './coach.js';
+import { DEMO_TODAY, getCurrentCalendarDate } from '../mock/demo.js';
+import { buildForecastPreview } from '../mock/should.js';
 
 const originalFetch = globalThis.fetch;
 
@@ -141,5 +143,23 @@ describe('API client & backend contract alignment', () => {
 		expect(chat.scope).toBe('app_info');
 		expect(chat.ticket?.kind).toBe('app_info');
 		expect(chat.ticket?.handledBy).toBe('template');
+	});
+
+	it('anchors demo and forecast preview on current calendar date with 7 days forward', () => {
+		expect(DEMO_TODAY).toBe(getCurrentCalendarDate());
+
+		const preview = buildForecastPreview('2026-12-17');
+		const actuals = preview.points.filter((p) => p.kind === 'actual');
+		const forecasts = preview.points.filter((p) => p.kind === 'forecast');
+
+		expect(actuals).toHaveLength(7);
+		expect(actuals[0]?.date).toBe('2026-12-11');
+		expect(actuals[actuals.length - 1]?.date).toBe('2026-12-17');
+
+		expect(forecasts).toHaveLength(7);
+		expect(forecasts[0]?.date).toBe('2026-12-18');
+		expect(forecasts[forecasts.length - 1]?.date).toBe('2026-12-24');
+		expect(preview.peakDate).toBe('2026-12-20');
+		expect(preview.peakDayLabel).toBe('20 Des');
 	});
 });

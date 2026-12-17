@@ -462,14 +462,13 @@
 					? null
 					: checkin.today.sleepHours
 	);
-<<<<<<< HEAD
-=======
+
 	const weeklyBreaks = $derived(
 		isPersonalMode || isDemoMode
 			? Math.max(weeklyData?.questCompleted ?? 0, todayCompletedSteps.length)
 			: MICRO_BREAKS.length
 	);
->>>>>>> 55c6153 (perubahan)
+
 
 	// Hero metrics: di akun pribadi langsung memakai Point Primary jika minimal 1 menu sudah terisi
 	const stressScore = $derived<number | null>(

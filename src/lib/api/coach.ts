@@ -6,7 +6,8 @@ export type ConsentSignalKey =
 	| 'idle_activity'
 	| 'scroll_activity'
 	| 'checkin_data'
-	| 'coach_llm';
+	| 'coach_llm'
+	| 'focus_notes';
 
 export type QuestAction = 'mulai' | 'selesai' | 'nanti' | 'lewati';
 export type QuestStatus =
@@ -70,11 +71,19 @@ export interface CoachInsightData {
 
 export type CoachScope = 'on_topic' | 'off_topic' | 'app_info';
 
+export interface CoachTicketData {
+	kind: string;
+	domains: string[];
+	handledBy: string;
+	reason?: string | null;
+}
+
 export interface CoachChatData {
 	threadId: string;
 	reply: string;
 	saran: string[];
 	scope: CoachScope | null;
+	ticket?: CoachTicketData | null;
 	inputSummary: Record<string, unknown>;
 	fallbackUsed: boolean;
 	disclaimer: string | null;
@@ -326,12 +335,27 @@ function normalizeQuestStatus(raw: unknown): QuestStatus {
 	return 'offered';
 }
 
-function normalizeCoachScope(raw: unknown, reply: string): CoachScope | null {
+function normalizeCoachScope(
+	raw: unknown,
+	ticketKind: string | null,
+	reply: string
+): CoachScope | null {
 	const s = asString(raw)?.toLowerCase();
 	if (s === 'on_topic' || s === 'off_topic' || s === 'app_info') return s;
 
-	// `dto.CoachChatResponse` saat ini tidak mengirim field `scope` secara eksplisit;
-	// deteksi respons deterministik dari `services/coach_scope.go` (buildCoachScopeResponse).
+	const kind = ticketKind?.toLowerCase();
+	if (kind === 'app_info') return 'app_info';
+	if (kind === 'off_topic' || kind === 'nonsense') return 'off_topic';
+	if (
+		kind === 'greeting' ||
+		kind === 'wellbeing' ||
+		kind === 'data_query' ||
+		kind === 'recommendation'
+	) {
+		return 'on_topic';
+	}
+
+	// Fallback deteksi respons deterministik dari `services/coach_scope.go`.
 	const lower = reply.toLowerCase();
 	if (lower.startsWith('maaf, pertanyaan itu di luar cakupan mindscape coach')) {
 		return 'off_topic';
@@ -363,7 +387,7 @@ export async function startDemoSession(timezone?: string): Promise<UserProfile> 
 	const raw = await apiRequest<unknown>('/demo/start', {
 		method: 'POST',
 		body: { timezone: tz },
-		skipAuthRefresh: true
+		skipAuthExpiredEvent: true
 	});
 	const obj = isRecord(raw) ? raw : {};
 	const userObj = isRecord(obj.user) ? obj.user : {};
@@ -376,17 +400,18 @@ export async function startDemoSession(timezone?: string): Promise<UserProfile> 
 	};
 }
 
-export async function fetchConsents(signal?: AbortSignal): Promise<ConsentsData> {
-	const raw = await apiRequest<unknown>('/consents', { signal });
-	const obj = isRecord(raw) ? raw : {};
-	const availableSignals = Array.isArray(obj.available_signals)
-		? obj.available_signals.filter((s): s is string => typeof s === 'string')
+function parseConsentsPayload(raw: unknown): ConsentsData | null {
+	if (!isRecord(raw)) return null;
+	const availableSignals = Array.isArray(raw.available_signals)
+		? raw.available_signals.filter((s): s is string => typeof s === 'string')
 		: [];
 
 	const map: Partial<Record<ConsentSignalKey, boolean>> = {};
 	const entries: ConsentEntry[] = [];
 
-	const consentsRaw = obj.consents ?? obj.signals ?? obj.items;
+	const consentsRaw = raw.consents ?? raw.signals ?? raw.items;
+	if (!Array.isArray(consentsRaw) && availableSignals.length === 0) return null;
+
 	if (Array.isArray(consentsRaw)) {
 		for (const item of consentsRaw) {
 			if (!isRecord(item)) continue;
@@ -408,18 +433,23 @@ export async function fetchConsents(signal?: AbortSignal): Promise<ConsentsData>
 	return { availableSignals, map, entries };
 }
 
+export async function fetchConsents(signal?: AbortSignal): Promise<ConsentsData> {
+	const raw = await apiRequest<unknown>('/consents', { signal });
+	return parseConsentsPayload(raw) ?? { availableSignals: [], map: {}, entries: [] };
+}
+
 export async function updateConsents(
 	signals: Partial<Record<ConsentSignalKey, boolean>>,
 	policyVersion = 'v1'
 ): Promise<ConsentsData> {
-	await apiRequest<unknown>('/consents', {
+	const raw = await apiRequest<unknown>('/consents', {
 		method: 'PUT',
 		body: {
 			signals,
 			policy_version: policyVersion
 		}
 	});
-	return fetchConsents();
+	return parseConsentsPayload(raw) ?? fetchConsents();
 }
 
 export async function fetchCoachInsight(signal?: AbortSignal): Promise<CoachInsightData> {
@@ -479,9 +509,20 @@ export async function sendCoachChat(
 		safety?.message ??
 		'Terima kasih sudah berbagi. Aku mencatat pesanmu.';
 
-	// Sesuai `dto.CoachChatResponse`: `thread_id`, `reply`, `saran`, `safety`, `input_summary`, `fallback_used`, `disclaimer`.
+	// Sesuai `dto.CoachChatResponse`: `thread_id`, `reply`, `saran`, `safety`, `ticket`, `input_summary`, `fallback_used`, `disclaimer`.
 	const saran = normalizeStringList(obj.saran).slice(0, 3);
-	const scope = safety ? null : normalizeCoachScope(obj.scope, reply);
+	const ticketObj = isRecord(obj.ticket) ? obj.ticket : null;
+	const ticket: CoachTicketData | null = ticketObj
+		? {
+				kind: pickString(ticketObj, ['kind']) ?? '',
+				domains: Array.isArray(ticketObj.domains)
+					? ticketObj.domains.filter((d): d is string => typeof d === 'string')
+					: [],
+				handledBy: pickString(ticketObj, ['handled_by']) ?? '',
+				reason: pickString(ticketObj, ['reason'])
+			}
+		: null;
+	const scope = safety ? null : normalizeCoachScope(obj.scope, ticket?.kind ?? null, reply);
 	const inputSummary = isRecord(obj.input_summary) ? obj.input_summary : {};
 
 	return {
@@ -489,6 +530,7 @@ export async function sendCoachChat(
 		reply,
 		saran,
 		scope,
+		ticket,
 		inputSummary,
 		fallbackUsed: asBoolean(obj.fallback_used),
 		disclaimer: pickString(obj, ['disclaimer']),

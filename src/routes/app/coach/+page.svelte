@@ -187,7 +187,7 @@
 		const stressSigma =
 			insightsToday?.stressSigma ??
 			cachedDash?.deviation_sigma ??
-			readSummaryNumber(summary, ['stress_sigma', 'sigma', 'stress_z']);
+			readSummaryNumber(summary, ['deviation_sigma', 'stress_sigma', 'sigma', 'stress_z']);
 		const stressBaseline =
 			insightsToday?.stressBaseline ??
 			readSummaryNumber(summary, ['baseline_stress', 'stress_baseline']);
@@ -208,7 +208,7 @@
 		const rawSummaryRisk =
 			cachedForecast?.peak_risk ??
 			cachedForecast?.average_risk ??
-			readSummaryNumber(summary, ['forecast_risk', 'burnout_risk']);
+			readSummaryNumber(summary, ['forecast_peak_risk', 'forecast_risk', 'burnout_risk']);
 		const summaryRiskPct =
 			rawSummaryRisk !== null
 				? rawSummaryRisk <= 1

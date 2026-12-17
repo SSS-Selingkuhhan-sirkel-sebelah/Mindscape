@@ -58,19 +58,24 @@ export function detectUserTimezone(): string {
 	return 'Asia/Jakarta';
 }
 
-function normalizeUser(raw: unknown, fallbackDemo = false, fallbackTz = 'Asia/Jakarta'): UserProfile {
+function normalizeUser(
+	raw: unknown,
+	fallbackDemo = false,
+	fallbackTz = 'Asia/Jakarta'
+): UserProfile {
 	const root = isRecord(raw) ? raw : {};
 	const u = isRecord(root.user) ? root.user : root;
 	return {
 		id: pickString(u, ['id', 'user_id']) ?? '',
-		displayName: pickString(u, ['display_name', 'name']) ?? (fallbackDemo ? 'Mode Demo' : 'Pengguna'),
+		displayName:
+			pickString(u, ['display_name', 'name']) ?? (fallbackDemo ? 'Mode Demo' : 'Pengguna'),
 		email: pickString(u, ['email']) ?? undefined,
 		timezone: pickString(u, ['timezone']) ?? fallbackTz,
 		isDemo: u.is_demo === true || fallbackDemo
 	};
 }
 
-/** `POST /api/v1/auth/register` — Membuat akun asli + cookie `ms_at`/`ms_rt`. */
+/** `POST /api/v1/auth/register` — Membuat akun asli + cookie httpOnly `ms_at`. */
 export async function registerAccount(input: RegisterPayload): Promise<UserProfile> {
 	const tz = input.timezone || detectUserTimezone();
 	const body: Record<string, unknown> = {
@@ -86,12 +91,12 @@ export async function registerAccount(input: RegisterPayload): Promise<UserProfi
 	const raw = await apiRequest<unknown>('/auth/register', {
 		method: 'POST',
 		body,
-		skipAuthRefresh: true
+		skipAuthExpiredEvent: true
 	});
 	return normalizeUser(raw, false, tz);
 }
 
-/** `POST /api/v1/auth/login` — Login akun asli + cookie `ms_at`/`ms_rt`. */
+/** `POST /api/v1/auth/login` — Login akun asli + cookie httpOnly `ms_at`. */
 export async function loginAccount(input: LoginPayload): Promise<UserProfile> {
 	const raw = await apiRequest<unknown>('/auth/login', {
 		method: 'POST',
@@ -99,34 +104,26 @@ export async function loginAccount(input: LoginPayload): Promise<UserProfile> {
 			email: input.email.trim(),
 			password: input.password
 		},
-		skipAuthRefresh: true
+		skipAuthExpiredEvent: true
 	});
 	return normalizeUser(raw, false);
 }
 
-/** `POST /api/v1/auth/refresh` — Rotasi refresh token cookie `ms_rt`. */
-export async function refreshSession(): Promise<void> {
-	await apiRequest<unknown>('/auth/refresh', {
-		method: 'POST',
-		skipAuthRefresh: true
-	});
-}
-
-/** `POST /api/v1/auth/logout` — Mencabut sesi refresh + menghapus cookie sesi. */
+/** `POST /api/v1/auth/logout` — Mencabut sesi + menghapus cookie `ms_at`. */
 export async function logoutAccount(): Promise<void> {
 	await apiRequest<unknown>('/auth/logout', {
 		method: 'POST',
-		skipAuthRefresh: true
+		skipAuthExpiredEvent: true
 	});
 }
 
-/** `POST /api/v1/demo/start` — Membuat sesi demo 30 hari + cookie `ms_at`/`ms_rt`. */
+/** `POST /api/v1/demo/start` — Membuat sesi demo 30 hari + cookie httpOnly `ms_at`. */
 export async function startDemo(timezone?: string): Promise<DemoSessionResult> {
 	const tz = timezone || detectUserTimezone();
 	const raw = await apiRequest<unknown>('/demo/start', {
 		method: 'POST',
 		body: { timezone: tz },
-		skipAuthRefresh: true
+		skipAuthExpiredEvent: true
 	});
 	const root = isRecord(raw) ? raw : {};
 	const demo = isRecord(root.demo) ? root.demo : {};
@@ -139,7 +136,7 @@ export async function startDemo(timezone?: string): Promise<DemoSessionResult> {
 	};
 }
 
-/** `GET /api/v1/me` — Memulihkan profil sesi aktif (otomatis refresh saat `401 TOKEN_EXPIRED`). */
+/** `GET /api/v1/me` — Memulihkan profil sesi aktif dari cookie `ms_at`. */
 export async function fetchCurrentUser(signal?: AbortSignal): Promise<UserProfile> {
 	const raw = await apiRequest<unknown>('/me', { signal });
 	return normalizeUser(raw, false);

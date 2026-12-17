@@ -11,8 +11,13 @@ export interface HealthStatus {
 export async function fetchHealth(signal?: AbortSignal): Promise<HealthStatus> {
 	const base = getApiBaseUrl().replace(/\/api\/v1$/, '');
 	const res = await fetch(`${base}/healthz`, { signal });
-	const json = (await res.json()) as { data?: HealthStatus };
-	return json.data ?? { status: res.ok ? 'ok' : 'error', database: 'unknown' };
+	try {
+		const json = (await res.json()) as { data?: HealthStatus };
+		if (json?.data) return json.data;
+	} catch {
+		// Abaikan bila body bukan JSON.
+	}
+	return { status: res.ok ? 'ok' : 'error', database: res.ok ? 'up' : 'down' };
 }
 
 /* ---------- 04 Check-in ---------- */
@@ -87,6 +92,40 @@ function parseSafetyFromCheckin(raw: unknown): SafetyStatusData | null {
 	};
 }
 
+function normalizeCheckinTags(rawTags: unknown): string[] {
+	if (!Array.isArray(rawTags)) return [];
+	const out: string[] = [];
+	const seen = new Set<string>();
+	for (const item of rawTags) {
+		let code = '';
+		if (typeof item === 'string') {
+			code = item.trim();
+		} else if (isRecord(item) && typeof item.code === 'string') {
+			code = item.code.trim();
+		}
+		if (code && !seen.has(code)) {
+			seen.add(code);
+			out.push(code);
+		}
+	}
+	return out;
+}
+
+function normalizeCheckinItem(raw: Record<string, unknown>): ApiCheckinItem {
+	return {
+		id: typeof raw.id === 'string' ? raw.id : '',
+		checkin_date: typeof raw.checkin_date === 'string' ? raw.checkin_date : '',
+		mood: typeof raw.mood === 'number' ? raw.mood : Number(raw.mood) || 3,
+		energy: typeof raw.energy === 'number' ? raw.energy : null,
+		stress_self: typeof raw.stress_self === 'number' ? raw.stress_self : null,
+		sleep_hours: typeof raw.sleep_hours === 'number' ? raw.sleep_hours : null,
+		note: typeof raw.note === 'string' ? raw.note : null,
+		tags: normalizeCheckinTags(raw.tags),
+		created_at: typeof raw.created_at === 'string' ? raw.created_at : undefined,
+		updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined
+	};
+}
+
 export async function fetchActivityTags(signal?: AbortSignal): Promise<ActivityTagItem[]> {
 	const data = await apiRequest<{ tags?: ActivityTagItem[] }>('/activity-tags', { signal });
 	return Array.isArray(data?.tags) ? data.tags : [];
@@ -100,14 +139,17 @@ export async function fetchCheckins(
 	if (params?.from) qs.set('from', params.from);
 	if (params?.to) qs.set('to', params.to);
 	const suffix = qs.toString() ? `?${qs.toString()}` : '';
-	const data = await apiRequest<{ from?: string; to?: string; checkins?: ApiCheckinItem[] }>(
+	const data = await apiRequest<{ from?: string; to?: string; checkins?: unknown[] }>(
 		`/checkins${suffix}`,
 		{ signal }
 	);
+	const checkins = Array.isArray(data?.checkins)
+		? data.checkins.filter(isRecord).map(normalizeCheckinItem)
+		: [];
 	return {
 		from: data?.from ?? '',
 		to: data?.to ?? '',
-		checkins: Array.isArray(data?.checkins) ? data.checkins : []
+		checkins
 	};
 }
 
@@ -126,13 +168,13 @@ export async function upsertCheckin(payload: CheckinUpsertPayload): Promise<Chec
 	});
 	const safety = raw?.safety ? parseSafetyFromCheckin(raw.safety) : null;
 	return {
-		checkin: raw as unknown as ApiCheckinItem,
+		checkin: normalizeCheckinItem(isRecord(raw) ? raw : {}),
 		safety
 	};
 }
 
 /* ---------- 05 Focus Room Windows ---------- */
-export type WindowTaskType = 'deep_work' | 'study' | 'writing' | 'coding' | 'meeting' | 'general';
+export type WindowTaskType = 'deep_work' | 'study' | 'admin' | 'creative' | 'general';
 
 export interface WindowIngestPayload {
 	window_start: string;
@@ -148,7 +190,7 @@ export interface WindowIngestPayload {
 }
 
 export interface WindowIngestResponse {
-	id: string;
+	id: number | string;
 	window_start: string;
 	window_end: string;
 	hour_of_day?: number;
@@ -188,24 +230,24 @@ export interface ApiTopFactor {
 
 export interface ApiDailySummary {
 	summary_date: string;
-	stress_score: number;
-	focus_score: number;
+	stress_score: number | null;
+	focus_score: number | null;
 	sleep_hours?: number | null;
 	mood_avg?: number | null;
-	deviation_sigma: number;
+	deviation_sigma: number | null;
 	top_factors: ApiTopFactor[];
 	conditions: string[];
 	baseline_ready: boolean;
 	data_days: number;
-	confidence: 'rendah' | 'sedang' | 'tinggi';
+	confidence?: 'rendah' | 'sedang' | 'tinggi' | null;
 	computed_at: string;
 }
 
 export interface ApiTrendPoint {
 	date: string;
-	stress_score: number;
-	focus_score: number;
-	deviation_sigma?: number;
+	stress_score: number | null;
+	focus_score: number | null;
+	deviation_sigma?: number | null;
 	conditions?: string[];
 }
 
@@ -279,7 +321,7 @@ export interface FocusDnaResponse {
 	golden_hours: number[];
 	stable_hours: number[];
 	sluggish_hours: number[];
-	optimal_focus_minutes: number;
+	optimal_focus_minutes?: number | null;
 	duration_source?: string;
 	clusters: FocusDnaCluster[];
 	schedule?: {
@@ -300,13 +342,121 @@ export async function fetchFocusDna(signal?: AbortSignal): Promise<FocusDnaRespo
 	return apiRequest<FocusDnaResponse>('/focus-dna', { signal });
 }
 
+export interface FocusDnaAcceptedScheduleResponse {
+	date: string;
+	status: string;
+	accepted_slots: string[];
+	updated_at?: string | null;
+}
+
+export async function fetchFocusDnaSchedule(
+	date?: string,
+	signal?: AbortSignal
+): Promise<FocusDnaAcceptedScheduleResponse> {
+	const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
+	return apiRequest<FocusDnaAcceptedScheduleResponse>(`/focus-dna/schedule${suffix}`, { signal });
+}
+
+export async function saveFocusDnaSchedule(
+	date: string,
+	acceptedSlots: string[]
+): Promise<FocusDnaAcceptedScheduleResponse> {
+	return apiRequest<FocusDnaAcceptedScheduleResponse>('/focus-dna/schedule', {
+		method: 'PUT',
+		body: {
+			date,
+			accepted_slots: acceptedSlots
+		}
+	});
+}
+
+/* ---------- 07B Focus Tasks & Notes Sync ---------- */
+export interface ApiFocusTaskItem {
+	id: string;
+	title: string;
+	category: 'berat' | 'sedang' | 'ringan';
+	done: boolean;
+	position: number;
+}
+
+export interface FocusTasksResponse {
+	date: string;
+	tasks: ApiFocusTaskItem[];
+	updated_at: string;
+}
+
+export interface FocusNoteResponse {
+	date: string;
+	note: string;
+	session_id: string | null;
+	encrypted: boolean;
+	retention_days: number;
+	expires_at?: string | null;
+	updated_at?: string | null;
+}
+
+export async function fetchFocusTasks(
+	date?: string,
+	signal?: AbortSignal
+): Promise<FocusTasksResponse> {
+	const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
+	return apiRequest<FocusTasksResponse>(`/focus/tasks${suffix}`, { signal });
+}
+
+export async function saveFocusTasks(
+	date: string,
+	tasks: ApiFocusTaskItem[]
+): Promise<FocusTasksResponse> {
+	return apiRequest<FocusTasksResponse>('/focus/tasks', {
+		method: 'PUT',
+		body: { date, tasks }
+	});
+}
+
+export async function fetchFocusNote(
+	date?: string,
+	signal?: AbortSignal
+): Promise<FocusNoteResponse> {
+	const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
+	return apiRequest<FocusNoteResponse>(`/focus/notes${suffix}`, { signal });
+}
+
+export async function saveFocusNote(
+	date: string,
+	note: string,
+	sessionId: string | null = null
+): Promise<FocusNoteResponse> {
+	return apiRequest<FocusNoteResponse>('/focus/notes', {
+		method: 'PUT',
+		body: {
+			date,
+			note,
+			session_id: sessionId
+		}
+	});
+}
+
 /* ---------- 08 Forecast Burnout 7 Hari ---------- */
 export interface ApiForecastDriver {
 	factor: string;
 	label: string;
 	direction: 'naik' | 'turun' | 'stabil';
 	value: number;
-	delta: number;
+	delta?: number | null;
+}
+
+export interface ApiForecastPreventionStep {
+	id: string;
+	title: string;
+	reason: string;
+}
+
+export interface ApiForecastFeedback {
+	code: string;
+	title: string;
+	message: string;
+	available_days: number;
+	highlights: string[];
 }
 
 export interface ApiForecastDay {
@@ -323,6 +473,7 @@ export interface ApiForecastResponse {
 	data_days: number;
 	days_needed: number;
 	horizon_days?: number;
+	window_days?: number;
 	summary?: {
 		average_risk: number;
 		peak_risk: number;
@@ -330,9 +481,13 @@ export interface ApiForecastResponse {
 		direction: string;
 		risk_level: string;
 	} | null;
+	feedback?: ApiForecastFeedback | null;
 	drivers: ApiForecastDriver[];
+	prevention_steps?: ApiForecastPreventionStep[];
 	forecast: ApiForecastDay[];
+	residual_std?: number;
 	backtest_mae?: number | null;
+	backtest_days?: number;
 	disclaimer?: string;
 }
 
@@ -368,14 +523,17 @@ export interface ActivityTodaySummary {
 	target_reached: boolean;
 	open_seconds: number;
 	focus_seconds: number;
-	focus_ratio: number;
+	focus_ratio?: number | null;
 	tab_switch_count: number;
 	distraction_rate: number;
 	running_session_id?: string | null;
 	running_since?: string | null;
+	last_seen_at?: string | null;
 	longest_undistracted_session?: {
 		session_id: string;
 		session_date: string;
+		started_at?: string;
+		ended_at?: string;
 		duration_seconds: number;
 		still_running: boolean;
 	} | null;
@@ -442,12 +600,28 @@ export interface ActivityRhythmResponse {
 	peak_hour?: number;
 	productive_window?: ActivityRhythmWindow | null;
 	distraction_window?: ActivityRhythmWindow | null;
+	longest_undistracted_session?: {
+		session_id: string;
+		session_date: string;
+		started_at?: string;
+		ended_at?: string;
+		duration_seconds: number;
+		still_running: boolean;
+	} | null;
 	trend?: {
-		today_avg_score: number;
-		last_7_days_avg_score: number;
-		delta_percent: number;
+		today_avg_score?: number | null;
+		last_7_days_avg_score?: number | null;
+		delta_percent?: number | null;
 		direction: string;
 	} | null;
+	explainer?: {
+		method: string;
+		weights: Record<string, number>;
+		zones: Array<{ code: string; label: string; range: string }>;
+		features_used: string[];
+		note: string;
+	};
+	disclaimer?: string;
 	hours: ActivityRhythmHour[];
 }
 
@@ -473,10 +647,12 @@ export async function heartbeatActivitySession(
 
 export async function stopActivitySession(
 	sessionId: string,
-	tabSwitchDelta = 0
+	tabSwitchDelta = 0,
+	keepalive = false
 ): Promise<ActivitySessionResult> {
 	return apiRequest<ActivitySessionResult>('/activity/sessions/stop', {
 		method: 'POST',
+		keepalive,
 		body: {
 			session_id: sessionId,
 			tab_switch_delta: Math.max(0, Math.min(100, Math.round(tabSwitchDelta)))

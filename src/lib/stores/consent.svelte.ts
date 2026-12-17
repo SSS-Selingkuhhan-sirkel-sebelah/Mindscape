@@ -10,7 +10,8 @@ const DEMO_DEFAULT: ConsentState = {
 	idle: true,
 	scroll: true,
 	checkin: true,
-	coachLlm: true
+	coachLlm: true,
+	focusNotes: true
 };
 
 const ALL_OFF: ConsentState = {
@@ -19,7 +20,8 @@ const ALL_OFF: ConsentState = {
 	idle: false,
 	scroll: false,
 	checkin: false,
-	coachLlm: false
+	coachLlm: false,
+	focusNotes: false
 };
 
 export const CONSENT_KEY_TO_API: Record<keyof ConsentState, ConsentSignalKey> = {
@@ -28,7 +30,8 @@ export const CONSENT_KEY_TO_API: Record<keyof ConsentState, ConsentSignalKey> = 
 	idle: 'idle_activity',
 	scroll: 'scroll_activity',
 	checkin: 'checkin_data',
-	coachLlm: 'coach_llm'
+	coachLlm: 'coach_llm',
+	focusNotes: 'focus_notes'
 };
 
 export function toApiConsentSignals(
@@ -50,7 +53,8 @@ function normalizeConsent(parsed: Partial<ConsentState>, fallback: boolean): Con
 		idle: parsed.idle ?? fallback,
 		scroll: parsed.scroll ?? fallback,
 		checkin: parsed.checkin ?? fallback,
-		coachLlm: parsed.coachLlm ?? fallback
+		coachLlm: parsed.coachLlm ?? fallback,
+		focusNotes: parsed.focusNotes ?? fallback
 	};
 }
 
@@ -112,7 +116,8 @@ class ConsentStore {
 			idle: Boolean(map.idle_activity),
 			scroll: Boolean(map.scroll_activity),
 			checkin: Boolean(map.checkin_data),
-			coachLlm: Boolean(map.coach_llm)
+			coachLlm: Boolean(map.coach_llm),
+			focusNotes: Boolean(map.focus_notes)
 		};
 		this.syncedFromServer = true;
 		this.#save();

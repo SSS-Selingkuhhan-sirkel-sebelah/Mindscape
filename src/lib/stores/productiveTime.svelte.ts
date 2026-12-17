@@ -385,7 +385,7 @@ class ProductiveTimeStore {
 		if (!this.listenersBound) {
 			const handleFlush = () => {
 				this.syncElapsed(true);
-				void this.stopRemoteSession();
+				void this.stopRemoteSession(true);
 			};
 			const handleInteraction = () => {
 				this.lastInteractionMs = Date.now();
@@ -479,14 +479,14 @@ class ProductiveTimeStore {
 		}
 	}
 
-	async stopRemoteSession() {
+	async stopRemoteSession(keepalive = false) {
 		const sid = this.remoteSessionId;
 		if (!sid) return;
 		const delta = this.pendingTabDelta;
 		this.pendingTabDelta = 0;
 		this.remoteSessionId = null;
 		try {
-			await stopActivitySession(sid, delta);
+			await stopActivitySession(sid, delta, keepalive);
 		} catch {
 			// Best effort saat tab ditutup.
 		}

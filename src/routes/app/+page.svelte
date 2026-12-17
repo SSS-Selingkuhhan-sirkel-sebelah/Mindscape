@@ -365,14 +365,14 @@
 	// Hero metrics (terpisah tegas: Akun Pribadi vs Akun Demo vs Tamu)
 	const liveSummary = $derived(hasLiveSummary ? (dashboardData?.summary ?? null) : null);
 	const stressScore = $derived<number | null>(
-		liveSummary
+		liveSummary && liveSummary.stress_score !== null
 			? Math.round(liveSummary.stress_score)
 			: isGuestMode
 				? TODAY_SUMMARY.stress.score
 				: null
 	);
 	const focusScore = $derived<number | null>(
-		liveSummary
+		liveSummary && liveSummary.focus_score !== null
 			? Math.round(liveSummary.focus_score)
 			: isGuestMode
 				? TODAY_SUMMARY.focus.score
@@ -482,10 +482,13 @@
 		if (stressFactor && Number.isFinite(stressFactor.baseline) && stressFactor.baseline > 0) {
 			return Math.round(stressFactor.baseline);
 		}
-		if (dashboardData.trend.length > 0) {
+		const validStressPoints = dashboardData.trend.filter(
+			(p): p is typeof p & { stress_score: number } =>
+				typeof p.stress_score === 'number' && Number.isFinite(p.stress_score)
+		);
+		if (validStressPoints.length > 0) {
 			const avg =
-				dashboardData.trend.reduce((acc, p) => acc + p.stress_score, 0) /
-				dashboardData.trend.length;
+				validStressPoints.reduce((acc, p) => acc + p.stress_score, 0) / validStressPoints.length;
 			return Math.max(25, Math.min(85, Math.round(avg)));
 		}
 		return TODAY_SUMMARY.stress.baseline;
@@ -493,21 +496,28 @@
 
 	const trendChartData = $derived.by<DailyMetric[]>(() => {
 		if (isLive && dashboardData && dashboardData.trend.length > 0) {
-			return dashboardData.trend.map((pt, i, arr) => ({
-				date: pt.date,
-				label: formatShortDate(pt.date),
-				stress: Math.round(pt.stress_score),
-				baselineStress: trendBaseline,
-				focus: Math.round(pt.focus_score),
-				sleepHours: i === arr.length - 1 ? (todaySleep ?? 7.0) : TODAY_SUMMARY.sleep.baseline,
-				screenTimeHours: 0,
-				tabLeaves: 0,
-				mood: liveSummary?.mood_avg ? Math.round(liveSummary.mood_avg) : 3,
-				energy: 3,
-				subjectiveStress: 3,
-				tags: pt.conditions ?? [],
-				isEpisode: (pt.deviation_sigma ?? 0) >= 1.5 || pt.stress_score >= 68
-			}));
+			const scoredPoints = dashboardData.trend.filter(
+				(pt) => pt.stress_score !== null || pt.focus_score !== null
+			);
+			return scoredPoints.map((pt, i, arr) => {
+				const stressVal = pt.stress_score !== null ? Math.round(pt.stress_score) : 0;
+				const focusVal = pt.focus_score !== null ? Math.round(pt.focus_score) : 0;
+				return {
+					date: pt.date,
+					label: formatShortDate(pt.date),
+					stress: stressVal,
+					baselineStress: trendBaseline,
+					focus: focusVal,
+					sleepHours: i === arr.length - 1 ? (todaySleep ?? 7.0) : TODAY_SUMMARY.sleep.baseline,
+					screenTimeHours: 0,
+					tabLeaves: 0,
+					mood: liveSummary?.mood_avg ? Math.round(liveSummary.mood_avg) : 3,
+					energy: 3,
+					subjectiveStress: 3,
+					tags: pt.conditions ?? [],
+					isEpisode: (pt.deviation_sigma ?? 0) >= 1.5 || stressVal >= 68
+				};
+			});
 		}
 		// Akun pribadi (bukan demo) tanpa riwayat jangan pernah menampilkan data palsu Rani.
 		if (isPersonalMode || isDemoMode) return [];

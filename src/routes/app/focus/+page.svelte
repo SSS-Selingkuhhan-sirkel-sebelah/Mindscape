@@ -26,7 +26,13 @@
 	import MicroBreakCard from '#lib/components/domain/MicroBreakCard.svelte';
 	import AmbientSoundControl from '#lib/components/domain/AmbientSoundControl.svelte';
 	import { isApiError } from '#lib/api/client.js';
-	import { ingestWindow } from '#lib/api/mindscape.js';
+	import {
+		fetchFocusNote,
+		fetchFocusTasks,
+		ingestWindow,
+		saveFocusNote,
+		saveFocusTasks
+	} from '#lib/api/mindscape.js';
 	import { INITIAL_FOCUS_TASKS, TODAY_SUMMARY } from '#lib/mock/demo.js';
 	import { checkSafetyText } from '#lib/safety.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
@@ -38,6 +44,7 @@
 	import { formatNumber } from '#lib/utils/format.js';
 	import { demoDataAllowed } from '#lib/utils/session.js';
 	import {
+		localDateKey,
 		readFocusTasks,
 		writeFocusTasks,
 		readFocusNotes,
@@ -63,26 +70,74 @@
 	let tasks = $state<FocusTask[]>(INITIAL_FOCUS_TASKS.map((t) => ({ ...t })));
 	let notes = $state('');
 	let focusStorageKey = $state<string | null>(null);
+	let remoteTasksReady = $state(false);
+	let remoteNotesReady = $state(false);
+	let notesSyncedToServer = $state(false);
+	let lastSavedTasksJson = '';
+	let lastSavedNotes = '';
 	const canUseDemo = $derived(demoDataAllowed(auth.sessionMode));
 
 	$effect(() => {
 		const key = `${auth.sessionMode}:${auth.user?.id ?? 'anon'}`;
 		if (focusStorageKey === key) return;
 		focusStorageKey = key;
+		remoteTasksReady = false;
+		remoteNotesReady = false;
+		notesSyncedToServer = false;
 		const savedTasks = readFocusTasks(auth.user?.id ?? null);
 		tasks =
 			savedTasks ?? (auth.isPersonalAccount ? [] : INITIAL_FOCUS_TASKS.map((t) => ({ ...t })));
 		notes = readFocusNotes(auth.user?.id ?? null);
+		lastSavedTasksJson = JSON.stringify(tasks);
+		lastSavedNotes = notes;
 	});
 
 	$effect(() => {
 		if (!focusStorageKey) return;
 		writeFocusTasks(auth.user?.id ?? null, tasks);
+		if (!auth.isAuthenticated || !remoteTasksReady) return;
+		const snapshot = tasks.map((t, position) => ({
+			id: t.id,
+			title: t.title.trim().slice(0, 280) || 'Tugas',
+			category: t.category,
+			done: t.done,
+			position
+		}));
+		const serialized = JSON.stringify(snapshot);
+		if (serialized === lastSavedTasksJson) return;
+		const expectedUserId = auth.user?.id ?? null;
+		const timer = setTimeout(() => {
+			if ((auth.user?.id ?? null) !== expectedUserId) return;
+			void saveFocusTasks(localDateKey(), snapshot)
+				.then(() => {
+					lastSavedTasksJson = serialized;
+				})
+				.catch(() => undefined);
+		}, 500);
+		return () => clearTimeout(timer);
 	});
 
 	$effect(() => {
 		if (!focusStorageKey) return;
 		writeFocusNotes(auth.user?.id ?? null, notes);
+		if (!auth.isAuthenticated || !remoteNotesReady || !consent.state.focusNotes) return;
+		if (notes === lastSavedNotes) return;
+		const currentNote = notes.slice(0, 10_000);
+		const expectedUserId = auth.user?.id ?? null;
+		const timer = setTimeout(() => {
+			if ((auth.user?.id ?? null) !== expectedUserId) return;
+			void saveFocusNote(localDateKey(), currentNote, null)
+				.then(() => {
+					lastSavedNotes = currentNote;
+					notesSyncedToServer = true;
+				})
+				.catch((err) => {
+					if (isApiError(err) && err.status === 403 && err.code === 'CONSENT_REQUIRED') {
+						notesSyncedToServer = false;
+					}
+				});
+		}, 800);
+		return () => clearTimeout(timer);
 	});
 	let quietMode = $state(false);
 	let signalOpen = $state(false);
@@ -378,9 +433,44 @@
 
 		void (async () => {
 			const profile = await auth.hydrate();
-			if (profile && !consent.syncedFromServer) {
+			if (!profile) return;
+			if (!consent.syncedFromServer) {
 				await consent.syncFromApi();
 			}
+			const expectedUserId = profile.id;
+			const today = localDateKey();
+
+			const [tasksRes, noteRes] = await Promise.allSettled([
+				fetchFocusTasks(today),
+				consent.state.focusNotes ? fetchFocusNote(today) : Promise.resolve(null)
+			]);
+
+			if ((auth.user?.id ?? null) !== expectedUserId) return;
+
+			if (tasksRes.status === 'fulfilled') {
+				const remoteTasks: FocusTask[] = tasksRes.value.tasks.map((t) => ({
+					id: t.id,
+					title: t.title,
+					category: t.category === 'berat' ? 'berat' : 'ringan',
+					done: t.done
+				}));
+				if (remoteTasks.length > 0) {
+					tasks = remoteTasks;
+					lastSavedTasksJson = JSON.stringify(
+						remoteTasks.map((t, position) => ({ ...t, position }))
+					);
+				}
+			}
+			remoteTasksReady = true;
+
+			if (noteRes.status === 'fulfilled' && noteRes.value) {
+				if (noteRes.value.note || !notes) {
+					notes = noteRes.value.note;
+					lastSavedNotes = noteRes.value.note;
+				}
+				notesSyncedToServer = true;
+			}
+			remoteNotesReady = true;
 		})();
 
 		const handleInteraction = () => {
@@ -640,7 +730,11 @@
 					<span
 						class="font-metric rounded-full border border-teal/40 bg-teal-subtle px-2.5 py-1 text-xs leading-none text-teal"
 					>
-						Lokal
+						{auth.isAuthenticated && consent.state.focusNotes
+							? notesSyncedToServer
+								? 'Terenkripsi · Sinkron'
+								: 'Terenkripsi'
+							: 'Lokal'}
 					</span>
 				</div>
 

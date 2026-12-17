@@ -59,14 +59,27 @@
 	const dashboard = $derived(localDashboard ?? workspace.dashboard);
 
 	let questsOverride = $state<QuestItem[] | null>(null);
-	const preventionSteps = $derived.by(() => {
+	let localForecastStepDone = $state<string[]>([]);
+	const preventionSteps = $derived.by<
+		Array<{ id: string; logId: string | null; title: string; note: string; done: boolean }>
+	>(() => {
 		const list = questsOverride ?? workspace.quests?.quests ?? [];
-		return list.slice(0, 3).map((quest) => ({
-			id: quest.logId,
-			logId: quest.logId,
-			title: quest.title,
-			note: quest.reason,
-			done: quest.status === 'done'
+		if (list.length > 0) {
+			return list.slice(0, 3).map((quest) => ({
+				id: quest.logId,
+				logId: quest.logId,
+				title: quest.title,
+				note: quest.reason,
+				done: quest.status === 'done'
+			}));
+		}
+		const fromForecast = forecast?.prevention_steps ?? [];
+		return fromForecast.slice(0, 3).map((step) => ({
+			id: step.id,
+			logId: null,
+			title: step.title,
+			note: step.reason,
+			done: localForecastStepDone.includes(step.id)
 		}));
 	});
 	const preventionDoneCount = $derived(preventionSteps.filter((step) => step.done).length);
@@ -240,7 +253,12 @@
 
 		const firstForecastDate = forecastPoints[0]?.date;
 		const rawTrend = (dashboard?.trend ?? [])
-			.filter((p) => !firstForecastDate || p.date < firstForecastDate)
+			.filter(
+				(p): p is typeof p & { stress_score: number } =>
+					typeof p.stress_score === 'number' &&
+					Number.isFinite(p.stress_score) &&
+					(!firstForecastDate || p.date < firstForecastDate)
+			)
 			.slice(-7);
 
 		const actualPoints: ForecastPoint[] = rawTrend.map((p) => ({
@@ -261,7 +279,7 @@
 					? `${anchorDate}-hari-ini`
 					: anchorDate;
 			const anchorValue =
-				dashboard?.summary?.stress_score !== undefined
+				dashboard?.summary?.stress_score != null
 					? Math.round(dashboard.summary.stress_score)
 					: avgRiskPct;
 			actualPoints.push({
@@ -298,7 +316,12 @@
 	const displayDrivers = $derived.by<DisplayDriver[]>(() => {
 		if (forecast && forecast.drivers?.length > 0) {
 			const drivers = forecast.drivers;
-			const maxDelta = Math.max(0.01, ...drivers.map((d) => Math.abs(d.delta)));
+			const maxDelta = Math.max(
+				0.01,
+				...drivers.map((d) =>
+					typeof d.delta === 'number' && Number.isFinite(d.delta) ? Math.abs(d.delta) : 0
+				)
+			);
 			return drivers.map((d, idx) => {
 				const style =
 					d.direction === 'naik'
@@ -308,15 +331,19 @@
 							: driverAccent(idx);
 				const dirWord =
 					d.direction === 'naik' ? 'Naik' : d.direction === 'turun' ? 'Turun' : 'Stabil';
+				const hasDelta = typeof d.delta === 'number' && Number.isFinite(d.delta);
+				const deltaVal = hasDelta ? (d.delta as number) : 0;
 				const rawPct =
-					Math.abs(d.delta) > 0
-						? Math.round((Math.abs(d.delta) / maxDelta) * 100)
+					hasDelta && Math.abs(deltaVal) > 0
+						? Math.round((Math.abs(deltaVal) / maxDelta) * 100)
 						: Math.min(100, Math.max(20, Math.round(Math.abs(d.value))));
 				return {
 					id: d.factor || `drv-${idx}`,
 					label: d.label,
-					badge: `${dirWord} · ${formatSignedDelta(d.delta)}`,
-					detail: `Nilai terkini ${formatNumber(d.value, 2)} · Perubahan ${formatSignedDelta(d.delta)} (${dirWord.toLowerCase()})`,
+					badge: hasDelta ? `${dirWord} · ${formatSignedDelta(deltaVal)}` : dirWord,
+					detail: hasDelta
+						? `Nilai terkini ${formatNumber(d.value, 2)} · Perubahan ${formatSignedDelta(deltaVal)} (${dirWord.toLowerCase()})`
+						: `Nilai terkini ${formatNumber(d.value, 2)} (${dirWord.toLowerCase()})`,
 					barPct: Math.max(12, Math.min(100, rawPct)),
 					...style
 				};
@@ -335,8 +362,18 @@
 		}));
 	});
 
-	async function completePreventive(step: { logId: string; title: string; done: boolean }) {
+	async function completePreventive(step: {
+		id: string;
+		logId: string | null;
+		title: string;
+		done: boolean;
+	}) {
 		if (step.done) return;
+		if (!step.logId) {
+			localForecastStepDone = [...localForecastStepDone, step.id];
+			toast.push(`Dicatat: ${step.title}`, 'teal');
+			return;
+		}
 		try {
 			await respondQuest(step.logId, 'selesai');
 			const nextQuests = (questsOverride ?? workspace.quests?.quests ?? []).map((quest) =>

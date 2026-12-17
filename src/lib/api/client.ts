@@ -1,8 +1,8 @@
 /**
- * HTTP client untuk Mindscape API (`/api/v1`) sesuai Postman collection:
- * - Cookie `ms_at` & `ms_rt` dikirim otomatis via `credentials: 'include'`.
- * - Saat menerima `401 TOKEN_EXPIRED`, otomatis memanggil `POST /auth/refresh`
- *   tepat sekali (terdeduplikasi untuk request paralel) lalu mengulang request.
+ * HTTP client untuk Mindscape API (`/api/v1`):
+ * - Cookie sesi tunggal httpOnly `ms_at` dikirim otomatis via `credentials: 'include'`.
+ * - Backend tidak memakai refresh token (`/auth/refresh` dihapus); saat menerima `401`,
+ *   client mengirim event `mindscape:auth-expired` agar UI mengarahkan user masuk ulang.
  */
 
 import { logSession } from '#lib/utils/sessionLog.js';
@@ -32,8 +32,10 @@ export interface ApiRequestOptions {
 	method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 	body?: unknown;
 	signal?: AbortSignal;
-	/** Nonaktifkan auto-refresh (mis. saat memanggil `/auth/refresh` sendiri). */
-	skipAuthRefresh?: boolean;
+	/** Pertahankan request saat halaman ditutup (mis. `POST /activity/sessions/stop`). */
+	keepalive?: boolean;
+	/** Jangan kirim event `mindscape:auth-expired` saat 401 (mis. login/register/logout). */
+	skipAuthExpiredEvent?: boolean;
 }
 
 const DEFAULT_API_BASE_URL = 'https://api-mindscape.kicauorgspark.my.id/api/v1';
@@ -45,7 +47,7 @@ function getConfiguredBaseUrl(): string {
 
 	// Saat `vite dev` di localhost, backend menyetel cookie `SameSite=Lax`.
 	// Bila `VITE_API_BASE_URL` menunjuk origin eksternal (https://...), gunakan proxy lokal `/api/v1`
-	// (yang meneruskan ke API_PROXY_TARGET) agar cookie httpOnly `ms_at`/`ms_rt` tersimpan mulus.
+	// (yang meneruskan ke API_PROXY_TARGET) agar cookie httpOnly `ms_at` tersimpan mulus.
 	if (import.meta.env.DEV && typeof window !== 'undefined') {
 		const isExternal = normalized.startsWith('http://') || normalized.startsWith('https://');
 		if (!normalized || (isExternal && !normalized.startsWith(window.location.origin))) {
@@ -113,62 +115,6 @@ function extractErrorPayload(
 	};
 }
 
-type RefreshOutcome = 'ok' | 'unauthorized' | 'network' | 'server' | 'timeout';
-
-let inflightRefresh: Promise<RefreshOutcome> | null = null;
-
-async function performRefresh(): Promise<RefreshOutcome> {
-	logSession('refresh_start');
-	const controller = new AbortController();
-	const timeoutId = setTimeout(() => controller.abort(), 8000);
-	try {
-		const res = await fetch(`${getConfiguredBaseUrl()}/auth/refresh`, {
-			method: 'POST',
-			credentials: 'include',
-			signal: controller.signal
-		});
-		if (res.ok) {
-			logSession('refresh_ok');
-			return 'ok';
-		}
-		if (res.status === 401 || res.status === 403) {
-			logSession('refresh_unauthorized', `HTTP ${res.status}`);
-			return 'unauthorized';
-		}
-		logSession('refresh_server', `HTTP ${res.status}`);
-		return 'server';
-	} catch (err) {
-		const timedOut = err instanceof DOMException && err.name === 'AbortError';
-		logSession(timedOut ? 'refresh_timeout' : 'refresh_network');
-		return timedOut ? 'timeout' : 'network';
-	} finally {
-		clearTimeout(timeoutId);
-	}
-}
-
-async function refreshSessionOnce(): Promise<RefreshOutcome> {
-	if (inflightRefresh) return inflightRefresh;
-
-	const run = (async () => {
-		// Serialize refresh antar tab agar rotasi refresh token tidak saling mencabut.
-		if (typeof navigator !== 'undefined' && 'locks' in navigator) {
-			try {
-				return await navigator.locks.request('mindscape-auth-refresh', () => performRefresh());
-			} catch {
-				return performRefresh();
-			}
-		}
-		return performRefresh();
-	})();
-
-	inflightRefresh = run;
-	try {
-		return await run;
-	} finally {
-		inflightRefresh = null;
-	}
-}
-
 async function parseJsonSafe(res: Response): Promise<unknown> {
 	const text = await res.text();
 	if (!text) return null;
@@ -194,18 +140,16 @@ export async function apiRequest<T = unknown>(
 		body = JSON.stringify(options.body);
 	}
 
-	const execute = () =>
-		fetch(url, {
+	let res: Response;
+	try {
+		res = await fetch(url, {
 			method,
 			credentials: 'include',
 			headers,
 			body,
-			signal: options.signal
+			signal: options.signal,
+			keepalive: options.keepalive
 		});
-
-	let res: Response;
-	try {
-		res = await execute();
 	} catch (err) {
 		if (err instanceof DOMException && err.name === 'AbortError') {
 			throw new ApiError(0, 'ABORTED', 'Permintaan dibatalkan.');
@@ -217,49 +161,16 @@ export async function apiRequest<T = unknown>(
 		);
 	}
 
-	let parsed = await parseJsonSafe(res);
-	let refreshOutcome: RefreshOutcome | null = null;
-
-	if (res.status === 401 && !options.skipAuthRefresh) {
-		logSession('request_401', normalizedPath);
-		refreshOutcome = await refreshSessionOnce();
-		// Retry juga setelah refresh 401: bisa jadi tab lain baru merotasi cookie sesi.
-		if (refreshOutcome === 'ok' || refreshOutcome === 'unauthorized') {
-			try {
-				res = await execute();
-			} catch {
-				throw new ApiError(
-					0,
-					'NETWORK_ERROR',
-					'Koneksi terputus saat mengulang permintaan setelah menyegarkan sesi.'
-				);
-			}
-			parsed = await parseJsonSafe(res);
-		}
-	}
+	const parsed = await parseJsonSafe(res);
 
 	if (!res.ok) {
 		const errInfo = extractErrorPayload(res.status, parsed);
-		if (res.status === 401 && !options.skipAuthRefresh) {
-			if (refreshOutcome === 'network' || refreshOutcome === 'timeout') {
-				throw new ApiError(
-					0,
-					'NETWORK_ERROR',
-					'Koneksi bermasalah saat memeriksa sesi. Sesi tidak dihapus; coba lagi sebentar.'
-				);
-			}
-			if (refreshOutcome === 'server') {
-				throw new ApiError(
-					503,
-					'REFRESH_UNAVAILABLE',
-					'Layanan sesi sedang bermasalah. Coba lagi beberapa saat.'
-				);
-			}
-			logSession('auth_expired', refreshOutcome ?? 'unauthorized');
+		if (res.status === 401 && !options.skipAuthExpiredEvent) {
+			logSession('auth_expired', `${normalizedPath}:${errInfo.code}`);
 			if (typeof window !== 'undefined') {
 				window.dispatchEvent(
 					new CustomEvent('mindscape:auth-expired', {
-						detail: { reason: refreshOutcome ?? 'unauthorized' }
+						detail: { reason: errInfo.code || 'unauthorized' }
 					})
 				);
 			}

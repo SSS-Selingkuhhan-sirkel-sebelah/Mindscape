@@ -22,14 +22,17 @@
 		idle: false,
 		scroll: false,
 		checkin: false,
-		coachLlm: false
+		coachLlm: false,
+		focusNotes: false
 	};
 
-	// Privacy-by-default: 6 toggle semua mati di awal pada Onboarding.
+	const totalConsents = Object.keys(ALL_OFF).length;
+
+	// Privacy-by-default: semua toggle mati di awal pada Onboarding.
 	let draft = $state<ConsentState>({ ...ALL_OFF });
 
 	const enabledCount = $derived(Object.values(draft).filter(Boolean).length);
-	const allEnabled = $derived(enabledCount === 6);
+	const allEnabled = $derived(enabledCount === totalConsents);
 	const nextPath = $derived(safeNextPath(page.url.searchParams.get('next')));
 
 	onMount(() => {
@@ -58,7 +61,8 @@
 			idle: next,
 			scroll: next,
 			checkin: next,
-			coachLlm: next
+			coachLlm: next,
+			focusNotes: next
 		};
 	}
 
@@ -89,7 +93,7 @@
 		} else {
 			toast.push(
 				enabledCount > 0
-					? `${enabledCount} dari 6 izin sinyal diaktifkan.`
+					? `${enabledCount} dari ${totalConsents} izin sinyal diaktifkan.`
 					: 'Semua izin dimatikan. Kamu bisa mengubahnya kapan saja.',
 				'teal'
 			);
@@ -230,7 +234,7 @@
 							disabled={!sessionReady || (isSaving && savingAction !== 'save')}
 							onclick={saveAndContinue}
 						>
-							Simpan pilihan ({enabledCount}/6 aktif)
+							Simpan pilihan ({enabledCount}/{totalConsents} aktif)
 						</Button>
 					</footer>
 				</div>

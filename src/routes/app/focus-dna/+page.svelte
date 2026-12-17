@@ -15,7 +15,13 @@
 	import RhythmBar24h from '#lib/components/domain/RhythmBar24h.svelte';
 	import HourHeatStrip from '#lib/components/domain/HourHeatStrip.svelte';
 	import { isApiError } from '#lib/api/client.js';
-	import { fetchFocusDna, type FocusDnaResponse } from '#lib/api/mindscape.js';
+	import {
+		fetchFocusDna,
+		fetchFocusDnaSchedule,
+		saveFocusDnaSchedule,
+		saveFocusTasks,
+		type FocusDnaResponse
+	} from '#lib/api/mindscape.js';
 	import { TODAY_SUMMARY } from '#lib/mock/demo.js';
 	import {
 		FOCUS_DNA_HOURS,
@@ -35,13 +41,14 @@
 	import { formatNumber } from '#lib/utils/format.js';
 	import { demoDataAllowed } from '#lib/utils/session.js';
 	import {
+		localDateKey,
 		readFocusSchedule,
 		writeFocusSchedule,
 		readFocusTasks,
 		writeFocusTasks
 	} from '#lib/utils/focusLocal.js';
 	import { reveal, revealGroup } from '#lib/utils/reveal.js';
-	import type { ConfidenceLevel } from '#lib/types/domain.js';
+	import type { ConfidenceLevel, FocusTask } from '#lib/types/domain.js';
 
 	type ScheduleDisplaySlot = {
 		time: string;
@@ -112,9 +119,11 @@
 		loading = true;
 		consentBlockedSignal = null;
 		loadError = null;
-		const [dnaResult] = await Promise.allSettled([
+		const today = localDateKey();
+		const [dnaResult, , schedResult] = await Promise.allSettled([
 			fetchFocusDna(),
-			productiveTime.refreshRemoteSummary(7)
+			productiveTime.refreshRemoteSummary(7),
+			fetchFocusDnaSchedule(today)
 		]);
 
 		if (dnaResult.status === 'fulfilled') {
@@ -133,6 +142,10 @@
 					? err.message
 					: 'Gagal memuat Focus DNA dari server. Coba lagi sebentar.';
 			}
+		}
+
+		if (schedResult.status === 'fulfilled' && schedResult.value.accepted_slots.length > 0) {
+			acceptedTimes = schedResult.value.accepted_slots;
 		}
 		loading = false;
 	}
@@ -236,8 +249,8 @@
 	);
 
 	const optimalFocusMinutes = $derived(
-		focusDna && focusDna.optimal_focus_minutes > 0
-			? Math.round(focusDna.optimal_focus_minutes)
+		focusDna && (focusDna.optimal_focus_minutes ?? 0) > 0
+			? Math.round(focusDna.optimal_focus_minutes as number)
 			: canUseDemoVisuals
 				? TODAY_SUMMARY.optimalDurationMin
 				: 0
@@ -345,12 +358,32 @@
 		return `schedule-${time}`;
 	}
 
-	function addSlotToFocusRoom(slot: ScheduleDisplaySlot) {
+	function syncAcceptedSlotsRemote(nextSlots: string[]) {
+		if (!auth.isAuthenticated) return;
+		const validSlots = nextSlots.filter((s) => /^\d{2}:\d{2}\s*[–—-]\s*\d{2}:\d{2}$/.test(s));
+		void saveFocusDnaSchedule(localDateKey(), validSlots).catch(() => undefined);
+	}
+
+	function syncFocusTasksRemote(nextTasks: FocusTask[]) {
+		if (!auth.isAuthenticated) return;
+		void saveFocusTasks(
+			localDateKey(),
+			nextTasks.map((t, position) => ({
+				id: t.id,
+				title: t.title.trim().slice(0, 280) || 'Tugas',
+				category: t.category,
+				done: t.done,
+				position
+			}))
+		).catch(() => undefined);
+	}
+
+	function addSlotToFocusRoom(slot: ScheduleDisplaySlot, syncRemote = true): FocusTask[] {
 		const userId = auth.user?.id ?? null;
 		const existing = readFocusTasks(userId) ?? [];
 		const id = scheduleTaskId(slot.time);
-		if (existing.some((task) => task.id === id)) return;
-		writeFocusTasks(userId, [
+		if (existing.some((task) => task.id === id)) return existing;
+		const next: FocusTask[] = [
 			{
 				id,
 				title: `${slot.title} (${slot.time})`,
@@ -358,17 +391,19 @@
 				done: false
 			},
 			...existing
-		]);
+		];
+		writeFocusTasks(userId, next);
+		if (syncRemote) syncFocusTasksRemote(next);
+		return next;
 	}
 
 	function removeSlotFromFocusRoom(time: string) {
 		const userId = auth.user?.id ?? null;
 		const existing = readFocusTasks(userId);
 		if (!existing) return;
-		writeFocusTasks(
-			userId,
-			existing.filter((task) => task.id !== scheduleTaskId(time))
-		);
+		const next = existing.filter((task) => task.id !== scheduleTaskId(time));
+		writeFocusTasks(userId, next);
+		syncFocusTasksRemote(next);
 	}
 
 	function toggleSlot(time: string) {
@@ -376,17 +411,24 @@
 		if (acceptedTimes.includes(time)) {
 			acceptedTimes = acceptedTimes.filter((t) => t !== time);
 			removeSlotFromFocusRoom(time);
+			syncAcceptedSlotsRemote(acceptedTimes);
 			toast.push(`Slot ${time} dilepas dari daftar tugas.`, 'neutral');
 		} else {
 			acceptedTimes = [...acceptedTimes, time];
 			if (slot) addSlotToFocusRoom(slot);
+			syncAcceptedSlotsRemote(acceptedTimes);
 			toast.push(`Slot ${time} ditambahkan ke jadwal Focus Room.`, 'teal');
 		}
 	}
 
 	function acceptAll() {
 		acceptedTimes = schedule.map((s) => s.time);
-		for (const slot of schedule) addSlotToFocusRoom(slot);
+		let latestTasks: FocusTask[] = readFocusTasks(auth.user?.id ?? null) ?? [];
+		for (const slot of schedule) {
+			latestTasks = addSlotToFocusRoom(slot, false);
+		}
+		syncFocusTasksRemote(latestTasks);
+		syncAcceptedSlotsRemote(acceptedTimes);
 		toast.push('Semua usulan jadwal masuk ke daftar tugas Focus Room.', 'teal');
 	}
 

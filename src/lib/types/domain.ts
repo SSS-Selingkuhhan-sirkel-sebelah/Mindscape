@@ -91,6 +91,7 @@ export interface ConsentState {
 	scroll: boolean;
 	checkin: boolean;
 	coachLlm: boolean;
+	focusNotes: boolean;
 }
 
 export interface CheckinEntry {

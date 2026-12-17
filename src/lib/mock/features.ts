@@ -1,7 +1,7 @@
 import { INDONESIA_HOTLINES, SAFETY_HOTLINE } from '#lib/config/safety.js';
 
 export interface ConsentMeta {
-	key: 'typing' | 'tabSwitch' | 'idle' | 'scroll' | 'checkin' | 'coachLlm';
+	key: 'typing' | 'tabSwitch' | 'idle' | 'scroll' | 'checkin' | 'coachLlm' | 'focusNotes';
 	apiSignal: string;
 	label: string;
 	description: string;
@@ -62,6 +62,15 @@ export const CONSENT_ITEMS: ConsentMeta[] = [
 			'Mengizinkan ringkasan angka agregat (dan pesan yang kamu kirim di chat) diproses oleh Coach AI.',
 		collected: 'Skor stres/fokus, deviasi baseline, dan pesan chat refleksi',
 		neverCollected: 'Nama, email, catatan Focus Room, atau data mentah'
+	},
+	{
+		key: 'focusNotes',
+		apiSignal: 'focus_notes',
+		label: 'Sinkronisasi catatan Focus Room',
+		description:
+			'Opsional — menyimpan catatan sesi Focus Room secara terenkripsi (AES-256-GCM) agar bisa dibuka di perangkat lain.',
+		collected: 'Catatan Focus Room terenkripsi per tanggal (retensi terbatas)',
+		neverCollected: 'Tidak pernah dibagikan ke AI Coach atau pihak lain'
 	}
 ];
 

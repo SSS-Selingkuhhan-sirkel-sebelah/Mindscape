@@ -5,7 +5,6 @@
 		ArrowRight,
 		ChevronDown,
 		ShieldCheck,
-		ShieldAlert,
 		RefreshCw,
 		Lock,
 		Sparkles,
@@ -22,7 +21,6 @@
 	import ChatThread from '#lib/components/domain/ChatThread.svelte';
 	import { isApiError } from '#lib/api/client.js';
 	import {
-		acknowledgeSafetyEvent,
 		fetchCoachInsight,
 		fetchConsents,
 		fetchForecast,
@@ -74,7 +72,6 @@
 	let refreshing = $state(false);
 	let startingDemo = $state(false);
 	let updatingConsent = $state(false);
-	let acknowledgingSafety = $state(false);
 	let busyQuestLogId = $state<string | null>(null);
 
 	let authRequired = $state(false);
@@ -114,7 +111,6 @@
 	const isGuestPreview = $derived(authRequired && !user);
 	const isDemoPreview = $derived(auth.isDemoAccount);
 	const isFallback = $derived(qaFallback || Boolean(coachInsight?.fallbackUsed));
-	const safetyActive = $derived(Boolean(safetyStatus?.active));
 	const questsPausedBySafety = $derived(
 		Boolean(safetyStatus?.pausedQuests || safetyStatus?.active || questsData?.pausedBySafety)
 	);
@@ -505,6 +501,7 @@
 
 		if (safetyRes.status === 'fulfilled') {
 			safetyStatus = safetyRes.value;
+			safetyStore.setStatus(safetyRes.value);
 		}
 		if (consentsRes.status === 'fulfilled') {
 			consents = consentsRes.value;
@@ -536,6 +533,7 @@
 			workspace.coachInsight = insightRes;
 			if (insightRes.safety && (insightRes.safety.active || insightRes.safety.eventId)) {
 				safetyStatus = insightRes.safety;
+				safetyStore.setStatus(insightRes.safety);
 			}
 		} catch (err) {
 			if (isApiError(err)) {
@@ -616,27 +614,6 @@
 			workspace.quests = questsData;
 		}
 		toast.push('Mode bantuan aktif. Recharge Quest dijeda sementara.', 'teal');
-	}
-
-	async function handleAcknowledgeSafety() {
-		const eventId = safetyStatus?.eventId;
-		if (!eventId) return;
-		acknowledgingSafety = true;
-		try {
-			const updated = await acknowledgeSafetyEvent(eventId);
-			safetyStatus = updated;
-			safetyStore.setStatus(updated);
-			toast.push('Jeda bantuan ditutup. Langkah harian diaktifkan kembali.', 'teal');
-			// Muat ulang quest setelah safety event ditutup sesuai collection.
-			const refreshedQuests = await fetchQuestsToday();
-			questsData = refreshedQuests;
-			workspace.quests = refreshedQuests;
-			workspace.invalidate();
-		} catch (err) {
-			toast.push(isApiError(err) ? err.message : 'Gagal menutup status bantuan.', 'amber');
-		} finally {
-			acknowledgingSafety = false;
-		}
 	}
 
 	async function handleRespondQuest(logId: string, action: QuestAction) {
@@ -781,59 +758,6 @@
 				</div>
 			</div>
 		{/if}
-		<!-- Safety Net Banner (GET /safety/status atau hasil crisis detection dari POST /coach/chat) -->
-		{#if safetyActive && safetyStatus}
-			<section
-				aria-label="Layar Bantuan Aktif"
-				class="flex flex-col gap-3 rounded-2xl border border-teal/45 bg-teal-subtle p-4 sm:p-5"
-			>
-				<div class="flex flex-wrap items-start justify-between gap-3">
-					<div class="flex items-start gap-2.5">
-						<ShieldAlert class="mt-0.5 size-5 shrink-0 text-teal" aria-hidden="true" />
-						<div class="space-y-1">
-							<h2 class="text-sm font-semibold text-heading">
-								{safetyStatus.title ??
-									'Mode Bantuan Aktif · Kamu tidak harus menghadapi ini sendirian'}
-							</h2>
-							<p class="text-xs leading-relaxed text-ink-2">
-								{safetyStatus.message ??
-									'Recharge Quest dijeda sementara. Hubungi layanan bantuan atau orang terpercaya bila kamu membutuhkan dukungan sekarang.'}
-							</p>
-						</div>
-					</div>
-
-					<div class="flex flex-wrap items-center gap-2 print:hidden">
-						<Button href="/bantuan?from=coach" variant="deep" shape="pill" size="md">
-							Buka Layanan Bantuan
-						</Button>
-						{#if safetyStatus.eventId}
-							<Button
-								variant="outline"
-								shape="pill"
-								size="md"
-								loading={acknowledgingSafety}
-								onclick={handleAcknowledgeSafety}
-							>
-								Tutup jeda
-							</Button>
-						{/if}
-					</div>
-				</div>
-
-				{#if safetyStatus.channels.length > 0}
-					<div class="flex flex-wrap gap-2">
-						{#each safetyStatus.channels as ch (`${ch.name}-${ch.contact}`)}
-							<span
-								class="rounded-full border border-teal/35 bg-surface/85 px-3 py-1 text-xs text-heading"
-							>
-								<strong>{ch.name}</strong>{ch.contact ? ` · ${ch.contact}` : ''}
-							</span>
-						{/each}
-					</div>
-				{/if}
-			</section>
-		{/if}
-
 		<!-- Consent Required Notice (403 CONSENT_REQUIRED untuk coach_llm / typing_dynamics) -->
 		{#if coachConsentBlocked}
 			<div

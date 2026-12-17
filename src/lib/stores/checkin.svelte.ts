@@ -37,6 +37,13 @@ class CheckinStore {
 
 	savedCountToday = $state(1);
 
+	/** Penanda check-in selesai pada sesi ini (mode demo dan tamu). Tidak dipersistenkan. */
+	completedInSession = $state(false);
+
+	markCompletedInSession() {
+		this.completedInSession = true;
+	}
+
 	/** Pindah identitas wajib membuang seluruh state milik akun sebelumnya. */
 	syncIdentity(userId: string | null, isDemo: boolean) {
 		const mode: CheckinMode = isDemo ? 'demo' : userId ? 'account' : 'guest';
@@ -47,6 +54,7 @@ class CheckinStore {
 		this.cleared = false;
 		this.today = mode === 'account' ? { ...EMPTY_CHECKIN } : { ...DEMO_CHECKIN };
 		this.savedCountToday = mode === 'account' ? 0 : 1;
+		this.completedInSession = false;
 	}
 
 	/** Data 30 hari dengan hari terakhir sinkron terhadap check-in hari ini. */
@@ -89,6 +97,7 @@ class CheckinStore {
 		this.today = { ...EMPTY_CHECKIN };
 		this.cleared = true;
 		this.savedCountToday = 0;
+		this.completedInSession = false;
 	}
 }
 

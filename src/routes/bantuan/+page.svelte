@@ -158,8 +158,6 @@
 	}
 </script>
 
-/* eslint-disable svelte/no-navigation-without-resolve */
-
 <svelte:head>
 	<title>Layanan Bantuan · Mindscape</title>
 </svelte:head>

@@ -63,6 +63,7 @@
 	};
 
 	let mobileMenuOpen = $state(false);
+	let heroDescExpanded = $state(false);
 	let coachWhyOpen = $state(false);
 	let startingDemo = $state(false);
 	const hasSession = $derived(auth.isAuthenticated);
@@ -195,7 +196,9 @@
 
 					<a
 						href={resolve(hasSession ? '/app' : '/masuk')}
-						class="hidden min-h-11 items-center justify-center rounded-full px-3.5 text-[14px] font-semibold whitespace-nowrap text-ink-2 transition-colors duration-[var(--dur-state)] hover:bg-canvas hover:text-heading sm:inline-flex"
+						class="min-h-11 items-center justify-center rounded-full px-3.5 text-[14px] font-semibold whitespace-nowrap text-ink-2 transition-colors duration-[var(--dur-state)] hover:bg-canvas hover:text-heading {hasSession
+							? 'hidden sm:inline-flex'
+							: 'inline-flex'}"
 					>
 						{hasSession ? 'Dashboard' : 'Masuk'}
 					</a>
@@ -211,17 +214,18 @@
 							Buka Dashboard
 						</Button>
 					{:else}
-						<Button
-							variant="deep"
-							shape="pill"
-							size="md"
-							loading={startingDemo}
-							onclick={enterDemo}
-							class="px-4 md:px-6"
-						>
-							<span class="sm:hidden">{startingDemo ? 'Memuat…' : 'Demo'}</span>
-							<span class="hidden sm:inline">{startingDemo ? 'Menyiapkan…' : 'Coba Demo'}</span>
-						</Button>
+						<span class="hidden md:inline-flex">
+							<Button
+								variant="deep"
+								shape="pill"
+								size="md"
+								loading={startingDemo}
+								onclick={enterDemo}
+								class="px-4 md:px-6"
+							>
+								{startingDemo ? 'Menyiapkan…' : 'Coba Demo'}
+							</Button>
+						</span>
 					{/if}
 
 					<!-- Tombol menu ringkas untuk mobile (< md) -->
@@ -304,9 +308,34 @@
 				<p
 					class="max-w-[48ch] text-[15px] leading-[24px] text-pretty text-ink-2 md:text-[17px] md:leading-[27px]"
 				>
-					Stres dan burnout sering baru disadari saat sudah parah. Mindscape mendeteksi perubahan
-					ritme kerjamu sejak dini tanpa merekam isi ketikan—mendukung SDG 3: Kehidupan Sehat dan
-					Sejahtera.
+					<span class="hidden md:inline">
+						Stres dan burnout sering baru disadari saat sudah parah. Mindscape mendeteksi perubahan
+						ritme kerjamu sejak dini tanpa merekam isi ketikan—mendukung SDG 3: Kehidupan Sehat dan
+						Sejahtera.
+					</span>
+					<button
+						type="button"
+						onclick={() => (heroDescExpanded = !heroDescExpanded)}
+						aria-expanded={heroDescExpanded}
+						class="block w-full cursor-pointer rounded-sm text-left text-pretty transition-opacity active:opacity-85 md:hidden"
+					>
+						Stres dan burnout sering baru disadari saat sudah parah.
+						{#if heroDescExpanded}
+							Mindscape mendeteksi perubahan ritme kerjamu sejak dini tanpa merekam isi
+							ketikan—mendukung SDG 3: Kehidupan Sehat dan Sejahtera.
+							<span
+								class="font-medium whitespace-nowrap text-ocean-action underline decoration-ocean/40 underline-offset-4"
+							>
+								Ringkas
+							</span>
+						{:else}
+							<span
+								class="font-medium whitespace-nowrap text-ocean-action underline decoration-ocean/40 underline-offset-4"
+							>
+								Selengkapnya
+							</span>
+						{/if}
+					</button>
 				</p>
 
 				<!-- CTA Utama & Sekunder + microcopy privasi ala Stitch -->
@@ -645,54 +674,59 @@
 
 	<!-- 4. Quiet Editorial Footer (ringkas ala Stitch) -->
 	<footer class="w-full border-t border-border bg-surface text-ink">
-		<div class="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 py-5 md:px-10 md:py-6">
-			<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+		<div class="mx-auto flex max-w-[1200px] flex-col gap-5 px-5 py-7 md:px-10 md:py-8">
+			<div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
 				<BrandMark
 					href="/"
-					class="min-h-11 w-fit [&>span]:text-[17px] [&>span]:font-semibold [&>span]:text-heading"
+					class="w-fit [&>span]:text-[17px] [&>span]:font-semibold [&>span]:text-heading"
 				/>
 				<nav
 					aria-label="Tautan footer"
-					class="flex flex-wrap items-center gap-x-5 gap-y-0.5 text-[13px] font-medium text-ink-2"
+					class="flex flex-col gap-2.5 text-[13px] font-medium text-ink-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2"
 				>
-					<a
-						href="#cara-kerja"
-						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
-					>
-						Cara Kerja
-					</a>
-					<a
-						href={resolve('/tentang')}
-						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
-					>
-						Tentang
-					</a>
-					<a
-						href={resolve('/masuk?next=%2Fapp%2Fprivasi')}
-						class="inline-flex min-h-11 items-center transition-colors duration-[var(--dur-state)] hover:text-heading"
-					>
-						Pusat Privasi
-					</a>
+					<div class="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+						<a
+							href="#cara-kerja"
+							class="inline-flex py-1 transition-colors duration-[var(--dur-state)] hover:text-heading"
+						>
+							Cara Kerja
+						</a>
+						<a
+							href={resolve('/tentang')}
+							class="inline-flex py-1 transition-colors duration-[var(--dur-state)] hover:text-heading"
+						>
+							Tentang
+						</a>
+						<a
+							href={resolve('/masuk?next=%2Fapp%2Fprivasi')}
+							class="inline-flex py-1 transition-colors duration-[var(--dur-state)] hover:text-heading"
+						>
+							Pusat Privasi
+						</a>
+					</div>
 					<a
 						href={resolve('/bantuan')}
-						class="inline-flex min-h-11 items-center text-teal transition-colors hover:underline underline-offset-4"
+						class="inline-flex w-fit items-center gap-1.5 py-1 text-teal underline-offset-4 transition-colors hover:underline sm:border-l sm:border-border sm:pl-6"
 					>
-						{SAFETY_HOTLINE.shortName}
-						<span class="font-metric ml-1">{SAFETY_HOTLINE.numberDisplay}</span>
+						<span>{SAFETY_HOTLINE.shortName}</span>
+						<span class="font-metric">{SAFETY_HOTLINE.numberDisplay}</span>
 					</a>
 				</nav>
 			</div>
 
 			<div
-				class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-border pt-3 text-[13px] leading-5 text-ink-2"
+				class="flex flex-col gap-2 border-t border-border pt-4 text-xs leading-relaxed text-ink-3 md:flex-row md:items-center md:justify-between md:gap-x-6"
 			>
-				<p>{NON_DIAGNOSIS_DISCLAIMER}</p>
-				<div class="flex flex-wrap items-center gap-x-4 gap-y-0.5">
-					<p>
-						© <span class="font-metric">{new Date().getFullYear()}</span> Mindscape · {TEAM.displayName}
-						· UU PDP · SDG 3
-					</p>
-				</div>
+				<p class="text-ink-2">{NON_DIAGNOSIS_DISCLAIMER}</p>
+				<p class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+					<span>© <span class="font-metric">{new Date().getFullYear()}</span> Mindscape</span>
+					<span aria-hidden="true">·</span>
+					<span>{TEAM.displayName}</span>
+					<span aria-hidden="true">·</span>
+					<span class="whitespace-nowrap">UU PDP</span>
+					<span aria-hidden="true">·</span>
+					<span class="whitespace-nowrap">SDG 3</span>
+				</p>
 			</div>
 		</div>
 	</footer>

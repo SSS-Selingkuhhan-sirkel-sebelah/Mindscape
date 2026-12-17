@@ -8,14 +8,24 @@
 		disabled?: boolean;
 		onchange?: (selected: boolean) => void;
 		class?: string;
+		/** Id elemen keterangan (mis. Hint_Bubble) untuk `aria-describedby`. */
+		describedby?: string;
 	};
 
-	let { children, selected = $bindable(false), disabled = false, onchange, class: className = '' }: Props = $props();
+	let {
+		children,
+		selected = $bindable(false),
+		disabled = false,
+		onchange,
+		class: className = '',
+		describedby
+	}: Props = $props();
 </script>
 
 <button
 	type="button"
 	aria-pressed={selected}
+	aria-describedby={describedby}
 	{disabled}
 	onclick={() => {
 		selected = !selected;

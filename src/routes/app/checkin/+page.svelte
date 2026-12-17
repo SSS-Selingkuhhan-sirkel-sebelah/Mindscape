@@ -1,26 +1,15 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import {
-		Check,
-		Clock,
-		GripVertical,
-		Lock,
-		Maximize2,
-		RefreshCw,
-		Minus,
-		Moon,
-		RotateCcw,
-		Sun
-	} from '@lucide/svelte';
+	import { Clock, GripVertical, Maximize2, RefreshCw, Minus, RotateCcw } from '@lucide/svelte';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
-	import MoodSelector from '#lib/components/ui/MoodSelector.svelte';
-	import TagChip from '#lib/components/ui/TagChip.svelte';
+	import CheckinFlow from '#lib/components/checkin/CheckinFlow.svelte';
+	import CheckinThanks from '#lib/components/checkin/CheckinThanks.svelte';
 	import { isApiError } from '#lib/api/client.js';
 	import {
 		fetchActivityTags,
@@ -42,10 +31,18 @@
 	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { workspace } from '#lib/stores/workspace.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
-	import { evaluateCheckinPoints, tierLabel } from '#lib/utils/pointSystem.js';
+	import { evaluateCheckinPoints } from '#lib/utils/pointSystem.js';
+	import {
+		getHistoryWindow,
+		resolveInitialPhase,
+		toFormState,
+		transitionPhase,
+		type CardStep,
+		type Phase,
+		type SessionMode
+	} from '#lib/utils/checkinFlow.js';
 	import { formatNumber } from '#lib/utils/format.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
-	import { reveal } from '#lib/utils/reveal.js';
 
 	interface HistoryDay {
 		date: string;
@@ -113,16 +110,13 @@
 	let energy = $state<number>(3);
 	let subjectiveStress = $state<number>(3);
 	let stressSlider = $state<number>(3);
-	let draggingStress = $state(false);
 	let bedTime = $state<string>('23:00');
 	let wakeTime = $state<string>('06:30');
 	let selectedTags = $state<string[]>([]);
 	let note = $state<string>('');
 	let formIdentity = $state<string | null>(null);
-	let showNoteField = $state(false);
 	let saving = $state(false);
 	let updatedInSession = $state(false);
-	let rippleKey = $state(0);
 	let errorMsg = $state<string | undefined>(undefined);
 	let inspectedIdx = $state<number>(6);
 
@@ -136,6 +130,40 @@
 	let consentMessage = $state<string | null>(null);
 	let historyError = $state<string | null>(null);
 
+	// Fase tampilan halaman (Req 7.1, 11.1-11.6)
+	let phase = $state<Phase>('loading');
+	let step = $state<CardStep>(1);
+	let isUpdating = $state(false);
+	let energyAnswered = $state(false);
+	let serverLoaded = $state(false);
+	let hasServerToday = $state(false);
+	/** Check-in hari ini dari server (akun pribadi dan demo), sumber isian Update_Mode (Req 9.2). */
+	let serverTodayItem = $state<ApiCheckinItem | null>(null);
+	/** True setelah satu pemuatan selesai; pergantian identitas sesudahnya memicu muat ulang. */
+	let initialLoadDone = false;
+
+	/** `auth.sessionMode` juga punya `resolving`; selama itu halaman tetap di fase `loading`. */
+	function currentSessionMode(): SessionMode | null {
+		const m = auth.sessionMode;
+		return m === 'resolving' ? null : m;
+	}
+
+	function syncPhase() {
+		const mode = currentSessionMode();
+		if (!mode) {
+			phase = 'loading';
+			return;
+		}
+		phase = resolveInitialPhase({
+			mode,
+			serverLoaded,
+			hasServerToday,
+			sessionDone: checkin.completedInSession
+		});
+		step = 1;
+		isUpdating = false;
+	}
+
 	// Form hanya boleh diisi setelah identitas final. Mencegah nilai demo terkirim ke akun asli.
 	$effect(() => {
 		const key = `${auth.sessionMode}:${auth.user?.id ?? 'anon'}`;
@@ -146,6 +174,10 @@
 		serverUpdatedLabel = null;
 		updatedInSession = false;
 		note = '';
+		energyAnswered = false;
+		serverLoaded = false;
+		hasServerToday = false;
+		serverTodayItem = null;
 
 		if (auth.sessionMode === 'account') {
 			mood = 0;
@@ -155,11 +187,9 @@
 			bedTime = '23:00';
 			wakeTime = '06:30';
 			selectedTags = [];
-			return;
-		}
-
-		if (auth.sessionMode === 'demo' || auth.sessionMode === 'guest') {
-			mood = checkin.today.mood;
+		} else if (auth.sessionMode === 'demo' || auth.sessionMode === 'guest') {
+			// Mood dibiarkan belum terpilih saat alur dimulai (Req 11.5, 11.9).
+			mood = 0;
 			energy = checkin.today.energy;
 			subjectiveStress = checkin.today.subjectiveStress;
 			stressSlider = checkin.today.subjectiveStress;
@@ -167,6 +197,12 @@
 			wakeTime = checkin.today.wakeTime ?? '06:00';
 			selectedTags = [...checkin.today.tags];
 		}
+
+		untrack(() => {
+			syncPhase();
+			// Identitas berganti setelah pemuatan awal: muat ulang data untuk identitas baru.
+			if (initialLoadDone) void hydrateAndLoad();
+		});
 	});
 
 	const tagLabelMap = $derived(new Map(activityTags.map((t) => [t.code, t.label])));
@@ -217,8 +253,12 @@
 		inspectedIdx = Math.max(0, mapped.length - 1);
 
 		const todayItem = sorted.find((c) => c.checkin_date === todayIso);
+		hasServerToday = Boolean(todayItem);
+		serverTodayItem = todayItem ?? null;
 		if (todayItem && syncTodayForm) {
-			mood = Math.min(5, Math.max(1, Math.round(todayItem.mood)));
+			const serverMood = Math.min(5, Math.max(1, Math.round(todayItem.mood)));
+			// Demo: Mood tetap belum terpilih, tidak diisi ulang dari server (Req 11.9).
+			if (!auth.isDemoAccount) mood = serverMood;
 			if (todayItem.energy != null) {
 				energy = Math.min(5, Math.max(1, Math.round(todayItem.energy)));
 			}
@@ -235,7 +275,7 @@
 			updatedInSession = true;
 			serverUpdatedLabel = formatTimeHHMM(todayItem.updated_at || todayItem.created_at);
 			checkin.saveToday({
-				mood,
+				mood: serverMood,
 				energy,
 				subjectiveStress,
 				sleepHours: todayItem.sleep_hours ?? sleepCalc.hours,
@@ -251,9 +291,19 @@
 		}
 	}
 
-	async function hydrateAndLoad() {
+	/** Tandai data selesai dimuat lalu hitung fase awal (Req 11.1-11.3). */
+	function finishLoad() {
+		serverLoaded = true;
+		initialLoadDone = true;
+		syncPhase();
+	}
+
+	async function hydrateAndLoad(): Promise<void> {
 		await auth.hydrate();
-		if (!auth.isAuthenticated) return;
+		if (!auth.isAuthenticated) {
+			finishLoad();
+			return;
+		}
 		const expectedUserId = auth.user?.id ?? null;
 
 		loadingRemote = true;
@@ -275,6 +325,8 @@
 
 		if ((auth.user?.id ?? null) !== expectedUserId) {
 			loadingRemote = false;
+			// Sebelum pemuatan awal selesai, efek identitas tidak memicu muat ulang; ulangi di sini.
+			if (!initialLoadDone) return hydrateAndLoad();
 			return;
 		}
 
@@ -289,8 +341,12 @@
 			inspectedIdx = Math.max(0, mapped.length - 1);
 
 			const todayItem = sorted.find((c) => c.checkin_date === todayIso);
+			hasServerToday = Boolean(todayItem);
+			serverTodayItem = todayItem ?? null;
 			if (todayItem) {
-				mood = Math.min(5, Math.max(1, Math.round(todayItem.mood)));
+				const serverMood = Math.min(5, Math.max(1, Math.round(todayItem.mood)));
+				// Demo: Mood tetap belum terpilih, tidak diisi ulang dari server (Req 11.9).
+				if (!auth.isDemoAccount) mood = serverMood;
 				if (todayItem.energy != null) {
 					energy = Math.min(5, Math.max(1, Math.round(todayItem.energy)));
 				}
@@ -307,7 +363,7 @@
 				updatedInSession = true;
 				serverUpdatedLabel = formatTimeHHMM(todayItem.updated_at || todayItem.created_at);
 				checkin.saveToday({
-					mood,
+					mood: serverMood,
 					energy,
 					subjectiveStress,
 					sleepHours: todayItem.sleep_hours ?? sleepCalc.hours,
@@ -336,6 +392,7 @@
 		}
 
 		loadingRemote = false;
+		finishLoad();
 	}
 
 	onMount(() => {
@@ -394,6 +451,26 @@
 		}
 	}
 
+	// Jendela Riwayat: 480 px saat `thanks`, 430 px selain itu (Req 8.3, 8.4)
+	const historyWindow = $derived(getHistoryWindow(phase));
+
+	// Buka otomatis hanya saat fase BERUBAH menjadi `thanks` (Req 8.1, 8.2).
+	// Bila user meminimalkan sesudahnya, effect tidak memaksa buka ulang.
+	let prevPhase: Phase | null = null;
+	$effect(() => {
+		const current = phase;
+		const { autoOpen } = historyWindow;
+		const enteredThanks = autoOpen && prevPhase !== current;
+		prevPhase = current;
+		if (!enteredThanks) return;
+		untrack(() => {
+			if (winMinimized) {
+				winMinimized = false;
+				requestAnimationFrame(clampWindowPosition);
+			}
+		});
+	});
+
 	function toggleWindowMinimize() {
 		winMinimized = !winMinimized;
 		requestAnimationFrame(clampWindowPosition);
@@ -417,63 +494,6 @@
 	});
 
 	const moodLabels = ['Berat', 'Kurang', 'Biasa', 'Cukup', 'Baik'];
-	const energyLabels = ['Sangat rendah', 'Rendah', 'Sedang', 'Baik', 'Penuh'];
-	const stressLevels = [
-		{ value: 1, label: '1 · Tenang', short: 'Tenang' },
-		{ value: 2, label: '2 · Ringan', short: 'Ringan' },
-		{ value: 3, label: '3 · Sedang', short: 'Sedang' },
-		{ value: 4, label: '4 · Tinggi', short: 'Tinggi' },
-		{ value: 5, label: '5 · Tertekan', short: 'Tertekan' }
-	];
-
-	const stressPct = $derived(((stressSlider - 1) / 4) * 100);
-	const currentStress = $derived(stressLevels[subjectiveStress - 1] ?? stressLevels[2]);
-	const stressTone = $derived.by(() => {
-		if (stressSlider > 4 || subjectiveStress >= 5) {
-			return { text: 'text-danger-ink', fill: 'bg-danger', accent: 'var(--danger)' };
-		}
-		if (subjectiveStress >= 4) {
-			return { text: 'text-amber-ink', fill: 'bg-amber', accent: 'var(--amber)' };
-		}
-		if (subjectiveStress <= 2) {
-			return { text: 'text-teal', fill: 'bg-teal', accent: 'var(--teal)' };
-		}
-		return { text: 'text-ocean', fill: 'bg-ocean', accent: 'var(--ocean)' };
-	});
-
-	function handleStressInput(e: Event) {
-		const raw = Number((e.currentTarget as HTMLInputElement).value);
-		stressSlider = raw;
-		subjectiveStress = Math.min(5, Math.max(1, Math.round(raw)));
-	}
-
-	function snapStress() {
-		draggingStress = false;
-		stressSlider = subjectiveStress;
-	}
-
-	function setStressStep(val: number) {
-		draggingStress = false;
-		subjectiveStress = val;
-		stressSlider = val;
-	}
-
-	function handleStressKeydown(e: KeyboardEvent) {
-		if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-			e.preventDefault();
-			setStressStep(Math.min(5, subjectiveStress + 1));
-		} else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-			e.preventDefault();
-			setStressStep(Math.max(1, subjectiveStress - 1));
-		} else if (e.key === 'Home') {
-			e.preventDefault();
-			setStressStep(1);
-		} else if (e.key === 'End') {
-			e.preventDefault();
-			setStressStep(5);
-		}
-	}
-
 	const DAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 	function shortWeekday(iso: string): string {
 		const [y, m, d] = iso.split('-').map(Number);
@@ -514,23 +534,6 @@
 		return { valid: true, hours, label };
 	});
 
-	const checkinPointPreview = $derived(
-		evaluateCheckinPoints({
-			filled: true,
-			mood: mood || 3,
-			energy,
-			subjectiveStress,
-			sleepHours: sleepCalc.valid ? sleepCalc.hours : 7.0,
-			tags: selectedTags
-		})
-	);
-	const previewStressIdx = $derived(
-		Math.round((checkinPointPreview.stressPoints / checkinPointPreview.maxPoints) * 100)
-	);
-	const previewFocusIdx = $derived(
-		Math.round((checkinPointPreview.focusPoints / checkinPointPreview.maxPoints) * 100)
-	);
-
 	let enablingCheckinConsent = $state(false);
 	async function handleEnableCheckinConsent() {
 		if (enablingCheckinConsent) return;
@@ -547,16 +550,72 @@
 		}
 	}
 
-	function toggleTag(tag: string) {
-		if (selectedTags.includes(tag)) {
-			selectedTags = selectedTags.filter((t) => t !== tag);
+	// Update_Mode: isi semua soal dengan data hari ini lalu buka Card 1 (Req 9.1, 9.2).
+	function handleStartUpdate() {
+		const serverItem = isPersonalMode || isDemoMode ? serverTodayItem : null;
+		if (serverItem) {
+			const form = toFormState({
+				mood: serverItem.mood,
+				energy: serverItem.energy,
+				subjectiveStress: serverItem.stress_self,
+				tags: serverItem.tags,
+				note: serverItem.note
+			});
+			mood = form.mood;
+			energy = form.energy;
+			subjectiveStress = form.subjectiveStress;
+			stressSlider = form.subjectiveStress;
+			selectedTags = [...form.tags];
+			note = form.note;
+			// Server hanya menyimpan durasi tidur; jam bangun dipertahankan, jam tidur diturunkan.
+			if (checkin.today.wakeTime) wakeTime = checkin.today.wakeTime;
+			if (serverItem.sleep_hours != null && Number.isFinite(serverItem.sleep_hours)) {
+				bedTime = deriveBedTimeFromSleep(serverItem.sleep_hours, wakeTime);
+			}
 		} else {
-			selectedTags = [...selectedTags, tag];
+			// Tamu (atau data server belum tersedia): pakai simpanan lokal hari ini. Catatan tidak
+			// disimpan di store lokal, jadi isian catatan sesi ini dipertahankan.
+			const today = checkin.today;
+			const form = toFormState({
+				mood: today.mood,
+				energy: today.energy,
+				subjectiveStress: today.subjectiveStress,
+				tags: today.tags,
+				note
+			});
+			mood = form.mood;
+			energy = form.energy;
+			subjectiveStress = form.subjectiveStress;
+			stressSlider = form.subjectiveStress;
+			selectedTags = [...form.tags];
+			note = form.note;
+			if (today.bedTime) bedTime = today.bedTime;
+			if (today.wakeTime) wakeTime = today.wakeTime;
 		}
+		energyAnswered = true;
+		errorMsg = undefined;
+		({ phase, step, isUpdating } = transitionPhase({ phase, step, isUpdating }, 'startUpdate'));
 	}
 
-	async function handleSubmit(e: SubmitEvent) {
-		e.preventDefault();
+	// Batal Update_Mode: kembali ke layar terima kasih tanpa menyimpan (Req 9.5).
+	function handleCancelUpdate() {
+		({ phase, step, isUpdating } = transitionPhase({ phase, step, isUpdating }, 'cancelUpdate'));
+	}
+
+	// Transisi fase setelah simpan berhasil: layar terima kasih, Card 1, keluar dari Update_Mode.
+	function applySaveSuccess() {
+		errorMsg = undefined;
+		consentBlocked = false;
+		consentMessage = null;
+		({ phase, step, isUpdating } = transitionPhase({ phase, step, isUpdating }, 'saveSuccess'));
+	}
+
+	// Simpan gagal: tetap di Card 3 dengan isian utuh.
+	function applySaveFailure() {
+		({ phase, step, isUpdating } = transitionPhase({ phase, step, isUpdating }, 'saveFailure'));
+	}
+
+	async function submitCheckin() {
 		if (auth.isResolving) {
 			errorMsg = 'Tunggu sebentar, sesi akunmu sedang dipulihkan.';
 			return;
@@ -620,6 +679,13 @@
 					tags: Array.isArray(res.checkin.tags) ? res.checkin.tags : selectedTagCodes
 				};
 				workspace.upsertLocalCheckin(normalizedSaved);
+				// Sumber Update_Mode berikutnya tetap terbaru walau refresh riwayat gagal.
+				if (normalizedSaved.checkin_date === serverTodayIso) {
+					serverTodayItem = {
+						...normalizedSaved,
+						note: normalizedSaved.note ?? (note.trim() ? note.trim() : null)
+					};
+				}
 				void recomputeInsights()
 					.then(() => (auth.user ? workspace.loadCore(auth.user.id, true) : undefined))
 					.catch(() => undefined);
@@ -636,8 +702,9 @@
 					formatTimeHHMM(res.checkin.updated_at || res.checkin.created_at) ||
 					checkin.today.updatedAt;
 				updatedInSession = true;
-				rippleKey += 1;
 				inspectedIdx = Math.max(0, merged.length - 1);
+				if (auth.isDemoAccount) checkin.markCompletedInSession();
+				applySaveSuccess();
 
 				try {
 					await refreshServerHistory(false);
@@ -664,6 +731,7 @@
 					errorMsg = msg;
 					toast.push(msg, 'amber');
 				}
+				applySaveFailure();
 			} finally {
 				saving = false;
 			}
@@ -683,8 +751,9 @@
 			});
 			saving = false;
 			updatedInSession = true;
-			rippleKey += 1;
 			inspectedIdx = Math.max(0, displayHistory.length - 1);
+			checkin.markCompletedInSession();
+			applySaveSuccess();
 			toast.push(
 				`Check-in tersimpan (tidur ${sleepCalc.label}) dan tren 7 hari diperbarui.`,
 				'teal'
@@ -787,392 +856,45 @@
 		{/if}
 	</header>
 
-	{#if consentBlocked}
-		<!-- Strip tenang ketika consent `checkin_data` nonaktif (tetap tampilkan form di bawah) -->
+	{#if phase === 'loading'}
+		<!-- Fase loading: hanya skeleton, tanpa Card maupun layar terima kasih (Req 11.1, 11.4) -->
 		<div
-			role="status"
-			class="relative z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber/45 bg-amber-tint/70 px-4 py-3.5"
+			class="relative z-10 rounded-2xl border border-border bg-surface p-5 shadow-soft sm:p-8"
+			aria-busy="true"
 		>
-			<div class="flex items-start gap-2.5 text-xs leading-relaxed text-amber-ink sm:text-[13px]">
-				<Lock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-				<span>
-					{consentMessage ||
-						'Izin data check-in sedang nonaktif. Aktifkan terlebih dahulu agar isianmu tersimpan ke server.'}
-				</span>
-			</div>
-			<Button
-				variant="deep"
-				shape="pill"
-				size="md"
-				loading={enablingCheckinConsent}
-				onclick={handleEnableCheckinConsent}
-				class="px-4 text-xs"
-			>
-				Aktifkan izin check-in
-			</Button>
+			<Skeleton lines={6} label="Memuat check-in hari ini" />
+		</div>
+	{:else if phase === 'flow'}
+		<!-- Strip consent dan pesan error tampil di Card 3 milik CheckinFlow -->
+		<div class="relative z-10">
+			<CheckinFlow
+				bind:mood
+				bind:energy
+				bind:subjectiveStress
+				bind:stressSlider
+				bind:bedTime
+				bind:wakeTime
+				bind:selectedTags
+				bind:note
+				bind:step
+				bind:energyAnswered
+				{isUpdating}
+				{saving}
+				{errorMsg}
+				{consentBlocked}
+				{consentMessage}
+				{sleepCalc}
+				{activityTags}
+				onfinish={submitCheckin}
+				oncancel={handleCancelUpdate}
+				onenableconsent={handleEnableCheckinConsent}
+			/>
+		</div>
+	{:else}
+		<div class="relative z-10">
+			<CheckinThanks onupdate={handleStartUpdate} />
 		</div>
 	{/if}
-
-	<!-- Kartu Formulir Check-in Utama -->
-	<form
-		onsubmit={handleSubmit}
-		use:reveal={{ y: 10 }}
-		aria-label="Formulir check-in harian"
-		class="relative z-10 flex flex-col gap-6 overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-soft sm:gap-7 sm:p-8"
-	>
-		{#if rippleKey > 0}
-			{#key rippleKey}
-				<span
-					aria-hidden="true"
-					class="anim-water-ripple pointer-events-none absolute top-1/2 left-1/2 size-56 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-teal/40"
-				></span>
-			{/key}
-		{/if}
-		<!-- 1. Mood hari ini (Lucide + label teks) -->
-		<MoodSelector bind:value={mood} error={errorMsg} />
-
-		<!-- 2. Baris 2 kolom: Tingkat Energi (1-5) & Jam tidur semalam (step 0,5) -->
-		<div class="grid grid-cols-1 items-start gap-5 md:grid-cols-2 md:gap-6">
-			<!-- Kiri: Tingkat Energi 1-5 -->
-			<div class="flex flex-col gap-2">
-				<div class="flex items-baseline justify-between gap-2">
-					<span id="energy-label" class="text-base font-semibold text-heading">Tingkat Energi</span>
-					<span class="font-metric text-xs text-ink-2">
-						{energyLabels[energy - 1]} · {energy}/5
-					</span>
-				</div>
-				<div
-					role="radiogroup"
-					aria-labelledby="energy-label"
-					class="grid grid-cols-5 gap-1 rounded-xl border border-border bg-canvas p-1"
-				>
-					{#each [1, 2, 3, 4, 5] as lvl (lvl)}
-						{@const active = energy === lvl}
-						<button
-							type="button"
-							role="radio"
-							aria-checked={active}
-							aria-label="Energi {lvl} dari 5 ({energyLabels[lvl - 1]})"
-							onclick={() => (energy = lvl)}
-							class="font-metric press min-h-10 rounded-lg text-sm font-semibold transition-all duration-[var(--dur-state)] {active
-								? 'border border-border bg-surface text-heading shadow-soft'
-								: 'border border-transparent text-ink-2 hover:text-heading'}"
-						>
-							{lvl}
-						</button>
-					{/each}
-				</div>
-				<div
-					class="flex items-center justify-between px-1 text-[11px] text-ink-3"
-					aria-hidden="true"
-				>
-					<span>Rendah</span>
-					<span>Sedang</span>
-					<span>Penuh</span>
-				</div>
-			</div>
-
-			<!-- Kanan: Jam tidur semalam (input jam tidur & jam bangun → kalkulasi otomatis) -->
-			<div class="flex flex-col gap-2">
-				<div class="flex items-baseline justify-between gap-2">
-					<span id="sleep-label" class="text-base font-semibold text-heading">
-						Jam tidur semalam
-					</span>
-					<span
-						class="font-metric text-xs font-semibold {sleepCalc.valid
-							? sleepCalc.hours < 6.5
-								? 'text-amber-ink'
-								: 'text-teal'
-							: 'text-ink-3'}"
-						aria-live="polite"
-					>
-						{sleepCalc.label}
-					</span>
-				</div>
-
-				<div
-					role="group"
-					aria-labelledby="sleep-label"
-					class="grid grid-cols-2 gap-2 rounded-xl border border-border bg-canvas p-1.5"
-				>
-					<label
-						for="bed-time"
-						class="flex flex-col gap-0.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 transition-colors focus-within:border-ocean"
-					>
-						<span class="inline-flex items-center gap-1 text-[11px] font-medium text-ink-3">
-							<Moon class="size-3 text-ocean" aria-hidden="true" />
-							Jam tidur
-						</span>
-						<input
-							id="bed-time"
-							type="time"
-							bind:value={bedTime}
-							required
-							class="font-metric w-full bg-transparent text-sm font-semibold text-heading focus:outline-none"
-						/>
-					</label>
-
-					<label
-						for="wake-time"
-						class="flex flex-col gap-0.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 transition-colors focus-within:border-ocean"
-					>
-						<span class="inline-flex items-center gap-1 text-[11px] font-medium text-ink-3">
-							<Sun class="size-3 text-amber" aria-hidden="true" />
-							Jam bangun
-						</span>
-						<input
-							id="wake-time"
-							type="time"
-							bind:value={wakeTime}
-							required
-							class="font-metric w-full bg-transparent text-sm font-semibold text-heading focus:outline-none"
-						/>
-					</label>
-				</div>
-
-				<p class="px-1 text-[11px] text-ink-3">
-					{#if sleepCalc.valid}
-						Total <span class="font-metric font-medium text-ink-2">
-							{formatNumber(sleepCalc.hours, 1)} jam
-						</span> · Baseline personal 7,0 jam
-					{:else}
-						Masukkan jam tidur dan jam bangun untuk menghitung durasi.
-					{/if}
-				</p>
-			</div>
-		</div>
-
-		<!-- 3. Stres yang dirasa (1-5): slider garis dengan dot yang bisa digeser -->
-		<div class="flex flex-col gap-2.5">
-			<div class="flex items-baseline justify-between gap-2">
-				<label for="stress-slider" class="text-base font-semibold text-heading">
-					Stres yang dirasa (1–5)
-				</label>
-				<span class="font-metric text-xs font-semibold {stressTone.text}" aria-live="polite">
-					{currentStress.short} · {subjectiveStress}/5
-				</span>
-			</div>
-
-			<div
-				class="rounded-2xl border border-border bg-canvas px-4 pt-5 pb-3 sm:px-5"
-				style:--stress-accent={stressTone.accent}
-			>
-				<!-- Garis track + 5 titik snap + dot kustom yang mengalir halus lalu snap springy -->
-				<div class="group relative flex h-10 items-center select-none">
-					<!-- Garis dasar -->
-					<div
-						class="pointer-events-none absolute inset-x-3 h-1.5 rounded-full bg-border-strong/70"
-						aria-hidden="true"
-					>
-						<!-- Garis aktif -->
-						<div
-							class="h-full rounded-full {stressTone.fill} {draggingStress
-								? 'transition-[background-color] duration-200'
-								: 'transition-[width,background-color] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]'}"
-							style="width: {stressPct}%;"
-						></div>
-					</div>
-
-					<!-- 5 titik penanda posisi di sepanjang garis -->
-					<div
-						class="pointer-events-none absolute inset-x-3 flex items-center justify-between"
-						aria-hidden="true"
-					>
-						{#each stressLevels as item (item.value)}
-							{@const passed = item.value <= subjectiveStress}
-							{@const isCurrent = item.value === subjectiveStress}
-							<span
-								class="rounded-full border-2 transition-all duration-200 {isCurrent
-									? 'size-2.5 scale-110 border-surface bg-[var(--stress-accent)]'
-									: passed
-										? 'size-2 border-surface bg-[var(--stress-accent)]'
-										: 'size-2 border-canvas bg-border-strong'}"
-							></span>
-						{/each}
-					</div>
-
-					<!-- Dot geser kustom (mengikuti jari/kursor secara kontinu, snap memantul lembut saat dilepas) -->
-					<div
-						class="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2"
-						aria-hidden="true"
-					>
-						<div
-							class="stress-thumb-wrap absolute top-1/2 -translate-x-1/2 -translate-y-1/2 {draggingStress
-								? 'is-dragging'
-								: 'transition-[left] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]'}"
-							style="left: {stressPct}%;"
-						>
-							<!-- Gelembung nilai melayang saat digeser -->
-							<span
-								class="font-metric absolute -top-8 left-1/2 -translate-x-1/2 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shadow-soft transition-all duration-150 {stressTone.text} {draggingStress
-									? 'translate-y-0 scale-100 opacity-100'
-									: 'translate-y-1 scale-90 opacity-0'}"
-							>
-								{subjectiveStress} · {currentStress.short}
-							</span>
-
-							<!-- Halo lembut + dot inti -->
-							<span class="stress-halo absolute inset-0 rounded-full"></span>
-							<span
-								class="stress-dot relative block size-[22px] rounded-full border-[3px] border-surface"
-							></span>
-						</div>
-					</div>
-
-					<!-- Input range kontinu transparan untuk interaksi mouse, sentuh & aksesibilitas -->
-					<input
-						id="stress-slider"
-						type="range"
-						min={1}
-						max={5}
-						step={0.01}
-						value={stressSlider}
-						oninput={handleStressInput}
-						onpointerdown={() => (draggingStress = true)}
-						onpointerup={snapStress}
-						onpointercancel={snapStress}
-						onchange={snapStress}
-						onblur={snapStress}
-						onkeydown={handleStressKeydown}
-						aria-valuemin={1}
-						aria-valuemax={5}
-						aria-valuenow={subjectiveStress}
-						aria-valuetext="{currentStress.label} dari 5"
-						class="stress-input relative z-10 h-10 w-full cursor-grab opacity-0 active:cursor-grabbing"
-					/>
-				</div>
-
-				<!-- Label skala di bawah garis (klik langsung → dot meluncur halus) -->
-				<div class="mt-1 grid grid-cols-5">
-					{#each stressLevels as item, i (item.value)}
-						{@const active = subjectiveStress === item.value}
-						<button
-							type="button"
-							onclick={() => setStressStep(item.value)}
-							class="flex cursor-pointer flex-col gap-0.5 py-0.5 text-[11px] transition-colors {i ===
-							0
-								? 'items-start text-left'
-								: i === stressLevels.length - 1
-									? 'items-end text-right'
-									: 'items-center text-center'} {active
-								? `font-semibold ${stressTone.text}`
-								: 'text-ink-3 hover:text-heading'}"
-						>
-							<span class="font-metric text-xs">{item.value}</span>
-							<span class="hidden sm:inline">{item.short}</span>
-						</button>
-					{/each}
-				</div>
-
-				<div
-					class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-2.5 text-[11px]"
-				>
-					<span class="text-ink-2">
-						{checkinPointPreview.stressSelfRule.statement}
-					</span>
-					<span class="font-metric font-semibold {stressTone.text}">
-						Poin Stres +{checkinPointPreview.stressSelfRule.stressPoints}/12 · Ketenangan +{checkinPointPreview
-							.stressSelfRule.focusPoints}/12
-					</span>
-				</div>
-			</div>
-		</div>
-
-		<!-- 4. Tag Aktivitas (Opsional) -->
-		<div class="flex flex-col gap-2.5">
-			<span class="text-base font-semibold text-heading">
-				Tag Aktivitas
-				<span class="font-normal text-ink-3 sm:hidden">(Opsional)</span>
-				<span class="hidden font-normal text-ink-3 sm:inline">(Opsional · membantu baca pola)</span>
-			</span>
-			<div class="flex flex-wrap items-center gap-2">
-				{#each activityTags as tag (tag.code)}
-					<TagChip selected={selectedTags.includes(tag.code)} onchange={() => toggleTag(tag.code)}>
-						{tag.label}
-					</TagChip>
-				{/each}
-			</div>
-		</div>
-
-		<!-- 4b. Catatan singkat (Opsional, terlipat default agar form tetap ringkas 1 layar) -->
-		{#if showNoteField || note.length > 0}
-			<div class="flex flex-col gap-2">
-				<div class="flex items-baseline justify-between gap-2">
-					<label for="checkin-note" class="text-sm font-semibold text-heading">
-						Catatan singkat <span class="font-normal text-ink-3">(Opsional)</span>
-					</label>
-					<span class="font-metric text-[11px] text-ink-3">{note.length}/1000</span>
-				</div>
-				<textarea
-					id="checkin-note"
-					rows={2}
-					maxlength={1000}
-					bind:value={note}
-					placeholder="Tulis singkat hal yang paling terasa hari ini (opsional)..."
-					class="w-full resize-y rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm leading-relaxed text-heading placeholder:text-ink-3 transition-colors focus:border-ocean focus:bg-surface focus:outline-none"
-				></textarea>
-			</div>
-		{:else}
-			<div class="-mt-2">
-				<button
-					type="button"
-					onclick={() => (showNoteField = true)}
-					class="text-xs font-medium text-ocean transition-colors hover:underline underline-offset-4"
-				>
-					+ Tambah catatan singkat (opsional)
-				</button>
-			</div>
-		{/if}
-
-		<!-- 4c. Ringkasan Poin Check-in (Maks 35 pt → langsung masuk ke Indeks hari ini) -->
-		<div
-			class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal/30 bg-teal-subtle/50 px-4 py-3 text-xs"
-		>
-			<div class="space-y-0.5">
-				<p class="font-semibold text-heading">
-					Poin Check-in:
-					<span class="font-metric text-teal">
-						{checkinPointPreview.earnedPoints}/{checkinPointPreview.maxPoints} pt
-					</span>
-					<span class="font-metric ml-1 text-[11px] font-medium text-ink-2">
-						({tierLabel(checkinPointPreview.tier)})
-					</span>
-				</p>
-				<p class="text-[11px] text-ink-2">
-					Langsung masuk ke Indeks Stres &amp; Fokus hari ini walau baru mengisi menu Check-in.
-				</p>
-			</div>
-			<div class="font-metric flex flex-wrap items-center gap-2 text-[11px]">
-				<span class="rounded-full border border-border bg-surface px-2.5 py-1 text-amber-ink">
-					Stres {previewStressIdx}/100
-				</span>
-				<span class="rounded-full border border-border bg-surface px-2.5 py-1 text-ocean">
-					Fokus {previewFocusIdx}/100
-				</span>
-			</div>
-		</div>
-
-		<!-- 5. Footer kartu + tombol pill deep -->
-		<footer
-			class="flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between"
-		>
-			<p class="text-center text-xs text-ink-3 sm:text-left">
-				Data ini melengkapi baseline personalmu, bukan diagnosis medis.
-			</p>
-			<Button
-				type="submit"
-				variant="deep"
-				shape="pill"
-				size="lg"
-				loading={saving}
-				disabled={loadingRemote && isPersonalMode}
-				icon={Check}
-				class="w-full sm:w-auto sm:px-7"
-			>
-				{updatedInSession ? 'Perbarui Check-in' : 'Simpan Check-in'}
-			</Button>
-		</footer>
-	</form>
 
 	<!-- Floating Window "Riwayat 7 Hari Terakhir" — terlihat dari awal, bisa digeser bebas & di-minimize -->
 	<aside
@@ -1180,11 +902,12 @@
 		aria-label="Riwayat 7 Hari Terakhir"
 		style:left={winPos ? `${winPos.x}px` : undefined}
 		style:top={winPos ? `${winPos.y}px` : undefined}
+		style:--history-w="{historyWindow.widthPx}px"
 		class="fixed z-40 flex flex-col overflow-hidden rounded-2xl border glass transition-[box-shadow,border-color] duration-200 max-sm:static max-sm:mt-4 max-sm:w-full max-sm:max-w-none print:static print:w-full print:shadow-none {winPos
 			? ''
 			: 'top-16 right-3 sm:top-5 sm:right-6'} {winMinimized
 			? 'w-auto max-w-[calc(100vw-1.5rem)]'
-			: 'w-[min(calc(100vw-1.5rem),430px)]'} {winDragging
+			: 'w-[min(calc(100vw-1.5rem),var(--history-w))]'} {winDragging
 			? 'border-ocean/50 shadow-deep ring-2 ring-ocean/20'
 			: 'border-border-strong/80 shadow-lift'}"
 	>
@@ -1540,47 +1263,3 @@
 		{/if}
 	</aside>
 </div>
-
-<style>
-	.stress-dot {
-		background: var(--stress-accent, var(--ocean));
-		box-shadow:
-			0 2px 8px rgba(11, 53, 71, 0.22),
-			0 0 0 1px color-mix(in srgb, var(--stress-accent, var(--ocean)) 35%, transparent);
-		transition:
-			transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
-			background-color 200ms ease-out,
-			box-shadow 200ms ease-out;
-	}
-	.stress-halo {
-		background: var(--stress-accent, var(--ocean));
-		opacity: 0;
-		transform: scale(0.9);
-		transition:
-			transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-			opacity 200ms ease-out,
-			background-color 200ms ease-out;
-	}
-	.group:hover .stress-dot {
-		transform: scale(1.1);
-	}
-	.group:hover .stress-halo {
-		opacity: 0.16;
-		transform: scale(1.65);
-	}
-	.stress-thumb-wrap.is-dragging .stress-dot {
-		transform: scale(1.22);
-		box-shadow:
-			0 6px 16px rgba(11, 53, 71, 0.26),
-			0 0 0 1px color-mix(in srgb, var(--stress-accent, var(--ocean)) 45%, transparent);
-	}
-	.stress-thumb-wrap.is-dragging .stress-halo {
-		opacity: 0.24;
-		transform: scale(1.95);
-	}
-	.group:has(.stress-input:focus-visible) .stress-dot {
-		box-shadow:
-			0 0 0 3px var(--surface),
-			0 0 0 5px var(--stress-accent, var(--ocean));
-	}
-</style>

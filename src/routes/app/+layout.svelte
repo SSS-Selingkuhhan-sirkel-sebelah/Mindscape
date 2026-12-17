@@ -3,7 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { HeartHandshake, ArrowRight } from '@lucide/svelte';
+	import { HeartHandshake, ArrowRight, X } from '@lucide/svelte';
+	import { fly } from 'svelte/transition';
 	import Sidebar from '#lib/components/layout/Sidebar.svelte';
 	import TopBar from '#lib/components/layout/TopBar.svelte';
 	import BottomNav from '#lib/components/layout/BottomNav.svelte';
@@ -16,6 +17,7 @@
 	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { productiveTime } from '#lib/stores/productiveTime.svelte.js';
 	import { workspace } from '#lib/stores/workspace.svelte.js';
+	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -50,11 +52,63 @@
 		if (auth.isGuest) redirectToLogin();
 	});
 
+	const FLOATING_SAFETY_PREFIXES = [
+		'/app/focus',
+		'/app/checkin',
+		'/app/focus-dna',
+		'/app/prediksi'
+	] as const;
+
 	// Focus Room berjalan imersif tanpa sidebar & bottom nav (sesuai design.md bagian 4).
 	const isImmersive = $derived(
 		page.url.pathname === '/app/focus' || page.url.pathname.startsWith('/app/focus/')
 	);
+	const isSummaryPage = $derived(page.url.pathname === '/app');
+	const useFloatingSafety = $derived(
+		FLOATING_SAFETY_PREFIXES.some(
+			(prefix) => page.url.pathname === prefix || page.url.pathname.startsWith(`${prefix}/`)
+		)
+	);
+
+	// Popover ruang bantuan mengambang khusus di Focus Room, Check-in, Focus DNA, & Prediksi 7 Hari.
+	let safetyHoverOpen = $state(false);
+	let safetyClickOpen = $state(false);
+	let safetyFabRoot: HTMLDivElement | undefined = $state();
+	const safetyPopoverOpen = $derived(safetyHoverOpen || safetyClickOpen);
+
+	function closeSafetyPopover() {
+		safetyHoverOpen = false;
+		safetyClickOpen = false;
+	}
+
+	function toggleSafetyPopover() {
+		if (safetyClickOpen) {
+			closeSafetyPopover();
+		} else {
+			safetyClickOpen = true;
+		}
+	}
+
+	function handleWindowClick(e: MouseEvent) {
+		if (safetyPopoverOpen && safetyFabRoot && !safetyFabRoot.contains(e.target as Node)) {
+			closeSafetyPopover();
+		}
+	}
+
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape' && safetyPopoverOpen) {
+			closeSafetyPopover();
+		}
+	}
+
+	$effect(() => {
+		if (!useFloatingSafety || !safetyStore.active) {
+			closeSafetyPopover();
+		}
+	});
 </script>
+
+<svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
 
 <a
 	href="#konten-utama"
@@ -79,7 +133,7 @@
 				? ''
 				: 'pb-24 sm:pb-10'}"
 		>
-			{#if safetyStore.active}
+			{#if safetyStore.active && !useFloatingSafety && !isSummaryPage}
 				<aside
 					aria-label="Ruang bantuan aktif"
 					class="mb-6 flex flex-col gap-3 rounded-2xl border border-teal/40 bg-teal-subtle px-5 py-4 text-ink sm:flex-row sm:items-center sm:justify-between"
@@ -143,6 +197,79 @@
 
 {#if !isImmersive}
 	<BottomNav />
+{/if}
+
+{#if safetyStore.active && useFloatingSafety}
+	<div
+		bind:this={safetyFabRoot}
+		role="group"
+		aria-label="Pintasan ruang bantuan aktif"
+		onpointerenter={(e) => {
+			if (e.pointerType === 'mouse') safetyHoverOpen = true;
+		}}
+		onpointerleave={(e) => {
+			if (e.pointerType === 'mouse') safetyHoverOpen = false;
+		}}
+		class="fixed right-4 z-40 sm:right-6 sm:bottom-6 print:hidden {isImmersive
+			? 'bottom-4'
+			: 'bottom-20'}"
+	>
+		{#if safetyPopoverOpen}
+			<div class="absolute right-0 bottom-full pb-2.5">
+				<aside
+					id="floating-safety-popover"
+					aria-label="Ringkasan ruang bantuan aktif"
+					transition:fly={{ y: 6, duration: motionSafe(DURATION.drawer) }}
+					class="w-[min(calc(100vw-2rem),272px)] rounded-2xl border border-teal/40 bg-surface p-3.5 shadow-lift"
+				>
+					<div class="flex items-start justify-between gap-2">
+						<div class="flex items-center gap-1.5 text-teal">
+							<HeartHandshake class="size-4 shrink-0" aria-hidden="true" />
+							<p class="text-xs font-semibold text-heading">
+								{safetyStore.status?.title || 'Ruang bantuan aktif'}
+							</p>
+						</div>
+						<button
+							type="button"
+							onclick={closeSafetyPopover}
+							aria-label="Tutup pesan ruang bantuan"
+							class="press -mt-1 -mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-subtle hover:text-heading"
+						>
+							<X class="size-3.5" aria-hidden="true" />
+						</button>
+					</div>
+					<p class="mt-1.5 text-[11px] leading-relaxed text-ink-2">
+						Langkah harian dijeda sementara. Buka ruang bantuan kapan pun kamu siap.
+					</p>
+					<div class="mt-2.5">
+						<a
+							href={resolve('/bantuan')}
+							onclick={closeSafetyPopover}
+							class="press inline-flex items-center gap-1.5 rounded-full border border-teal/45 bg-teal-subtle px-3 py-1.5 text-[11px] font-semibold text-teal transition-colors hover:border-teal"
+						>
+							<span>Buka Ruang Bantuan</span>
+							<ArrowRight class="size-3 shrink-0" aria-hidden="true" />
+						</a>
+					</div>
+				</aside>
+			</div>
+		{/if}
+
+		<button
+			type="button"
+			onclick={toggleSafetyPopover}
+			aria-expanded={safetyPopoverOpen}
+			aria-controls="floating-safety-popover"
+			aria-label="Status ruang bantuan aktif"
+			class="press relative inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-teal/50 bg-teal-subtle text-teal shadow-lift transition-colors duration-[var(--dur-state)] hover:bg-[color-mix(in_srgb,var(--teal)_14%,var(--surface))]"
+		>
+			<HeartHandshake class="size-5" aria-hidden="true" />
+			<span
+				class="absolute top-2 right-2 size-2 rounded-full bg-teal ring-2 ring-teal-subtle"
+				aria-hidden="true"
+			></span>
+		</button>
+	</div>
 {/if}
 
 <QuickCalmModal />

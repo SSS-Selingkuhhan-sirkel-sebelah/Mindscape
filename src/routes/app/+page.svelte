@@ -5,27 +5,31 @@
 		BookOpenCheck,
 		CalendarCheck2,
 		ChevronDown,
+		Clock,
+		Crosshair,
 		Inbox,
 		Lock,
-		RefreshCw
+		Moon,
+		Play,
+		RefreshCw,
+		ShieldAlert,
+		Sparkles
 	} from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import DeepPanel from '#lib/components/ui/DeepPanel.svelte';
-	import Eyebrow from '#lib/components/ui/Eyebrow.svelte';
 	import AccentText from '#lib/components/ui/AccentText.svelte';
 	import CountUp from '#lib/components/ui/CountUp.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
-	import WaveArt from '#lib/components/domain/WaveArt.svelte';
 	import TrendChart from '#lib/components/domain/TrendChart.svelte';
 	import MicroBreakCard from '#lib/components/domain/MicroBreakCard.svelte';
 	import ProductiveNoticePopup from '#lib/components/domain/ProductiveNoticePopup.svelte';
 	import { isApiError } from '#lib/api/client.js';
 	import { recomputeInsights, type ApiTopFactor } from '#lib/api/mindscape.js';
 	import {
+		acknowledgeSafetyEvent,
 		fetchQuestsToday,
 		respondQuest,
 		sendQuestFeedback,
@@ -184,6 +188,76 @@
 	let greeting = $state(getGreeting(new Date().getHours()));
 	let showAllSignals = $state(false);
 	let recomputing = $state(false);
+	let acknowledgingSafety = $state(false);
+	const heroArtId = $props.id();
+	const MENU_ICON_MAP = {
+		checkin: CalendarCheck2,
+		focus_room: Play,
+		recovery: Sparkles,
+		rhythm: Clock
+	} as const;
+	const MENU_BAR_COLOR = {
+		checkin: 'bg-[#2DD4BF]',
+		focus_room: 'bg-[#38BDF8]',
+		recovery: 'bg-[#2DD4BF]',
+		rhythm: 'bg-[#FBBF24]'
+	} as const;
+	const MENU_ICON_COLOR = {
+		checkin: 'text-[#2DD4BF]',
+		focus_room: 'text-[#38BDF8]',
+		recovery: 'text-[#99F6E4]',
+		rhythm: 'text-[#FDE68A]'
+	} as const;
+	const personalHeadlineParts = $derived.by(() => {
+		const text = pointSummary.headlineStatement;
+		const phrases = [
+			'ambil jeda singkat',
+			'terjaga optimal',
+			'jaga jeda teratur',
+			'ringankan target hari ini'
+		];
+		for (const phrase of phrases) {
+			const idx = text.indexOf(phrase);
+			if (idx !== -1) {
+				return {
+					before: text.slice(0, idx),
+					accent: phrase,
+					after: text.slice(idx + phrase.length)
+				};
+			}
+		}
+		return null;
+	});
+
+	const COMPACT_SAFETY_MESSAGE =
+		'Keselamatanmu yang utama — aktivitas lain boleh dijeda sejenak. Hubungi Kemenkes 119 ext. 8, orang tepercaya, atau 112/119 bila darurat.';
+
+	const safetyBannerMessage = $derived.by(() => {
+		const raw = safetyStore.status?.message?.trim();
+		if (!raw) return COMPACT_SAFETY_MESSAGE;
+		if (raw.length <= 145) return raw;
+		if (raw.includes('Keselamatanmu yang terpenting')) return COMPACT_SAFETY_MESSAGE;
+		return `${raw.slice(0, 142).trimEnd()}…`;
+	});
+
+	async function handleAcknowledgeSafety() {
+		const eventId = safetyStore.status?.eventId;
+		if (!eventId || acknowledgingSafety) return;
+		acknowledgingSafety = true;
+		try {
+			const updated = await acknowledgeSafetyEvent(eventId);
+			safetyStore.setStatus(updated);
+			toast.push('Jeda bantuan ditutup. Langkah harian diaktifkan kembali.', 'teal');
+			workspace.invalidate();
+			if (auth.user) {
+				await workspace.loadCore(auth.user.id, true);
+			}
+		} catch (err) {
+			toast.push(isApiError(err) ? err.message : 'Gagal menutup status bantuan.', 'amber');
+		} finally {
+			acknowledgingSafety = false;
+		}
+	}
 
 	const dashboardData = $derived(workspace.dashboard);
 	const questsData = $derived(workspace.quests);
@@ -269,7 +343,12 @@
 					if (qRes.status === 'fulfilled') workspace.quests = qRes.value;
 					return false;
 				}
-				if (err.code === 'QUEST_COMPLETED') {
+				if (
+					err.code === 'QUEST_COMPLETED' ||
+					err.code === 'QUEST_ALREADY_COMPLETED' ||
+					err.code === 'ALREADY_COMPLETED' ||
+					(err.status === 409 && /selesai|completed|done/i.test(err.message))
+				) {
 					if (workspace.quests) {
 						workspace.quests = {
 							...workspace.quests,
@@ -781,6 +860,60 @@
 <ProductiveNoticePopup />
 
 <div class="mx-auto max-w-[1100px] space-y-6">
+	<!-- Safety Net Banner (pindahan dari Coach AI untuk menggantikan banner ringkas di Ringkasan) -->
+	{#if safetyStore.active && safetyStore.status}
+		<section
+			aria-label="Layar Bantuan Aktif"
+			class="flex flex-col gap-3 rounded-2xl border border-teal/45 bg-teal-subtle p-4 sm:p-5 print:hidden"
+		>
+			<div class="flex items-start gap-2.5">
+				<ShieldAlert class="mt-0.5 size-5 shrink-0 text-teal" aria-hidden="true" />
+				<div class="space-y-1">
+					<h2 class="text-sm font-semibold text-heading">
+						{safetyStore.status.title ??
+							'Mode Bantuan Aktif · Kamu tidak harus menghadapi ini sendirian'}
+					</h2>
+					<p class="text-xs leading-relaxed text-ink-2">
+						{safetyBannerMessage}
+					</p>
+				</div>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<div class="flex flex-wrap items-center gap-2">
+					<Button href={resolve('/bantuan')} variant="deep" shape="pill" size="md">
+						Buka Layanan Bantuan
+					</Button>
+					{#if safetyStore.status.eventId}
+						<Button
+							variant="outline"
+							shape="pill"
+							size="md"
+							loading={acknowledgingSafety}
+							onclick={handleAcknowledgeSafety}
+						>
+							Tutup jeda
+						</Button>
+					{/if}
+				</div>
+
+				{#if safetyStore.status.channels.length > 0}
+					<div class="flex flex-wrap items-center gap-1.5">
+						{#each safetyStore.status.channels as ch (`${ch.name}-${ch.contact}`)}
+							<span
+								class="inline-flex items-center rounded-full border border-teal/35 bg-surface/85 px-2.5 py-1.5 text-xs text-heading"
+							>
+								<span>
+									<strong>{ch.name}</strong>{ch.contact ? ` · ${ch.contact}` : ''}
+								</span>
+							</span>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</section>
+	{/if}
+
 	<!-- 1. Editorial Header -->
 	<header class="anim-fade-up flex flex-wrap items-center justify-between gap-4 pb-1">
 		<div class="flex flex-col gap-1">
@@ -918,41 +1051,104 @@
 			</EmptyState>
 		</Card>
 	{:else}
-		<!-- 2. Hero DeepPanel Insight Card -->
-		<DeepPanel
-			as="section"
+		<!-- 2. Hero Card Hijau Atmosferik (selaras redesign reference) -->
+		<section
 			aria-label="Insight utama"
-			class="anim-fade-up flex flex-col gap-5 p-5 sm:gap-6 sm:p-8 print:break-inside-avoid"
+			class="hero-atmospheric anim-fade-up relative isolate grid min-h-[268px] grid-cols-1 items-stretch overflow-hidden rounded-[22px] text-[#f7ffff] sm:rounded-[27px] lg:grid-cols-[minmax(0,1.65fr)_minmax(270px,0.72fr)] print:break-inside-avoid"
 		>
-			<WaveArt variant="strip" marker={{ x: 760, y: 74 }} class="opacity-85" />
-
-			<!-- Baris Metadata Atas -->
-			<div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
-				<Eyebrow onDeep tone={heroTone} class="tracking-normal [text-transform:none]">
-					{heroEyebrow}
-				</Eyebrow>
-				<Eyebrow onDeep tone="teal" class="tracking-normal [text-transform:none]">
-					{#if isPersonalMode && pointSummary.hasAnyInput}
-						Poin Utama: {pointSummary.filledEarnedPoints}/{pointSummary.filledMaxPoints} pt · {pointSummary.filledMenuCount}/{pointSummary.totalMenuCount}
-						Menu
-					{:else if isPersonalMode}
-						Hari ke-{Math.max(1, activeDaysCount)} · Sistem Poin Utama
-					{:else}
-						Keyakinan: {confidenceLabel} · {activeDaysCount} Hari
-					{/if}
-				</Eyebrow>
-			</div>
-
-			<!-- Split 2 Kolom (65% Kiri / 35% Kanan) -->
-			<div
-				class="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-[65fr_35fr] lg:gap-8"
+			<svg
+				class="pointer-events-none absolute inset-0 left-auto -z-10 h-full w-full opacity-55 select-none lg:w-[55%] lg:opacity-95"
+				viewBox="0 0 900 300"
+				preserveAspectRatio="xMidYMid slice"
+				aria-hidden="true"
 			>
-				<!-- Kolom Kiri: Headline + Ringkasan Poin Menu Playground -->
-				<div class="order-2 flex flex-col gap-5 lg:order-1">
+				<defs>
+					<linearGradient id="{heroArtId}-sky" x1="0" y1="0" x2="0" y2="1">
+						<stop offset="0" stop-color="#8acbc6" stop-opacity=".26" />
+						<stop offset="1" stop-color="#063b49" stop-opacity="0" />
+					</linearGradient>
+					<linearGradient id="{heroArtId}-wave1" x1="0" y1="0" x2="1" y2="1">
+						<stop stop-color="#62c8bb" stop-opacity=".22" />
+						<stop offset="1" stop-color="#062f40" stop-opacity=".8" />
+					</linearGradient>
+					<linearGradient id="{heroArtId}-wave2" x1="0" y1="0" x2="1" y2="0">
+						<stop stop-color="#0d5260" stop-opacity=".12" />
+						<stop offset="1" stop-color="#3eb2a7" stop-opacity=".35" />
+					</linearGradient>
+				</defs>
+				<rect width="900" height="300" fill="url(#{heroArtId}-sky)" />
+				<circle cx="730" cy="58" r="42" fill="#f4d79b" opacity=".7" />
+				<path
+					d="M0 175 95 128l72 24 112-70 90 61 104-78 104 68 108-43 105 53 110-20v177H0Z"
+					fill="#1a7c80"
+					opacity=".18"
+				/>
+				<path
+					d="m0 210 98-46 80 26 103-58 78 40 116-73 92 61 100-29 105 44 128-13v138H0Z"
+					fill="#0b5360"
+					opacity=".75"
+				/>
+				<path
+					d="M0 239c118-32 171-9 270-40s179-39 274-9 220 26 356-11v121H0Z"
+					fill="url(#{heroArtId}-wave1)"
+				/>
+				<path
+					d="M0 257c123-20 200 6 307-16s172-42 269-18 219 35 324 1v76H0Z"
+					fill="url(#{heroArtId}-wave2)"
+				/>
+				<path
+					d="M0 263c145-16 203 12 322-11s169-34 272-12 201 23 306-2"
+					fill="none"
+					stroke="#76d5c8"
+					stroke-opacity=".48"
+					stroke-width="2"
+				/>
+			</svg>
+
+			<!-- Kolom Kiri: Pill Status, Headline, & Progress / Sinyal -->
+			<div
+				class="relative z-10 flex min-w-0 flex-col justify-between gap-5 p-5 sm:p-7 lg:px-[34px] lg:pt-[31px] lg:pb-[29px]"
+			>
+				<!-- Baris Kicker Atas -->
+				<div class="flex flex-wrap items-center gap-2.5">
+					<span
+						class="inline-flex w-fit items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs leading-4 font-medium {heroTone ===
+						'amber'
+							? 'border-[#FBBF24]/40 bg-[#F59E0B]/15 text-[#FDE68A]'
+							: 'border-[#2DD4BF]/40 bg-[#14B8A6]/18 text-[#99F6E4]'}"
+					>
+						<span
+							class="size-1.5 rounded-full {heroTone === 'amber'
+								? 'bg-[#FBBF24] shadow-[0_0_0_4px_rgba(251,191,36,0.16)]'
+								: 'bg-[#14B8A6] shadow-[0_0_0_4px_rgba(20,184,166,0.16)]'}"
+							aria-hidden="true"
+						></span>
+						<span>{heroEyebrow}</span>
+					</span>
+
+					<span
+						class="font-metric inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs leading-4 font-medium text-[#99F6E4]"
+					>
+						<span class="size-1.5 rounded-full bg-[#14B8A6]" aria-hidden="true"></span>
+						<span>
+							{#if isPersonalMode && pointSummary.hasAnyInput}
+								Poin Utama: {pointSummary.filledEarnedPoints}/{pointSummary.filledMaxPoints} pt · {pointSummary.filledMenuCount}/{pointSummary.totalMenuCount}
+								Menu
+							{:else if isPersonalMode}
+								Hari ke-{Math.max(1, activeDaysCount)} · Sistem Poin Utama
+							{:else}
+								Keyakinan: {confidenceLabel} · {activeDaysCount} Hari
+							{/if}
+						</span>
+					</span>
+				</div>
+
+				<!-- Headline Copy -->
+				<div class="max-w-[780px]">
 					{#if isFallback}
 						<div class="space-y-2">
 							<span
-								class="font-metric inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] text-on-deep-2"
+								class="font-metric inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs leading-4 font-medium text-[#CBD5E1]"
 							>
 								Ringkasan angka lokal
 							</span>
@@ -966,7 +1162,17 @@
 						<h2
 							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
 						>
-							{pointSummary.headlineStatement}
+							{#if personalHeadlineParts}
+								{personalHeadlineParts.before}
+								<AccentText
+									tone={heroTone === 'amber' ? 'amber' : 'ocean'}
+									class={heroTone === 'amber' ? '' : '!text-[#7DD3FC]'}
+								>
+									{personalHeadlineParts.accent}
+								</AccentText>{personalHeadlineParts.after}
+							{:else}
+								{pointSummary.headlineStatement}
+							{/if}
 						</h2>
 					{:else if hasLiveSummary && dashboardData?.insight}
 						{@const rawTitle = dashboardData.insight.title.replace(/\.$/, '')}
@@ -976,13 +1182,19 @@
 						>
 							{#if parts.length > 3}
 								{parts.slice(0, -2).join(' ')}
-								<AccentText tone={heroTone === 'amber' ? 'amber' : 'ocean'}>
+								<AccentText
+									tone={heroTone === 'amber' ? 'amber' : 'ocean'}
+									class={heroTone === 'amber' ? '' : '!text-[#7DD3FC]'}
+								>
 									{parts.slice(-2).join(' ')}
 								</AccentText>
 								— ambil jeda singkat sebelum lanjut.
 							{:else}
 								{rawTitle} —
-								<AccentText tone={heroTone === 'amber' ? 'amber' : 'ocean'}>
+								<AccentText
+									tone={heroTone === 'amber' ? 'amber' : 'ocean'}
+									class={heroTone === 'amber' ? '' : '!text-[#7DD3FC]'}
+								>
 									ambil jeda singkat
 								</AccentText>
 								sebelum lanjut.
@@ -993,15 +1205,15 @@
 							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
 						>
 							Isi minimal satu menu hari ini — mulai
-							<AccentText tone="ocean">Check-in 30 detik</AccentText> atau Focus Room agar poin dan indeksmu
-							langsung terbaca.
+							<AccentText class="!text-[#7DD3FC]">Check-in 30 detik</AccentText> atau Focus Room agar poin
+							dan indeksmu langsung terbaca.
 						</h2>
 					{:else if isDemoMode}
 						<h2
 							class="font-display text-[20px] leading-[1.32] font-medium text-[#F8FAFC] text-balance sm:text-[26px] sm:leading-[1.3]"
 						>
 							Menyelaraskan ringkasan
-							<AccentText tone="ocean">Mode Demo 30 hari</AccentText> dari server…
+							<AccentText class="!text-[#7DD3FC]">Mode Demo 30 hari</AccentText> dari server…
 						</h2>
 					{:else}
 						<h2
@@ -1011,430 +1223,463 @@
 							<AccentText tone="amber">ambil jeda 10 menit</AccentText> sebelum lanjut.
 						</h2>
 					{/if}
+				</div>
 
-					<!-- Blok Interaktif "Kenapa saya bilang ini?" & Poin Menu Playground -->
-					<div
-						class="flex flex-col gap-3 rounded-[12px] border border-white/15 bg-white/[0.04] p-4"
-					>
-						{#if isPersonalMode}
-							<button
-								type="button"
-								onclick={() => (showAllSignals = !showAllSignals)}
-								aria-expanded={showAllSignals}
-								aria-controls="sinyal-detail-panel"
-								class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+				<!-- Progress Groups / Sinyal Interaktif (mempertahankan seluruh data & toggle) -->
+				<div class="flex max-w-[810px] flex-col gap-3">
+					{#if isPersonalMode}
+						<button
+							type="button"
+							onclick={() => (showAllSignals = !showAllSignals)}
+							aria-expanded={showAllSignals}
+							aria-controls="sinyal-detail-panel"
+							class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+						>
+							<span class="text-xs leading-4 font-semibold text-white">
+								Rincian Poin Menu Playground ({pointSummary.totalEarnedPoints}/{pointSummary.totalMaxPoints}
+								pt)
+							</span>
+							<span
+								class="font-metric inline-flex items-center gap-1 text-xs leading-none font-medium text-[#99F6E4]"
 							>
-								<span class="text-xs font-semibold text-white">
-									Rincian Poin Menu Playground ({pointSummary.totalEarnedPoints}/{pointSummary.totalMaxPoints}
-									pt)
+								<span>
+									{showAllSignals ? '4 menu' : `${pointSummary.filledMenuCount} terisi · semua 4`}
 								</span>
-								<span
-									class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
-								>
-									<span>
-										{showAllSignals ? '4 menu' : `${pointSummary.filledMenuCount} terisi · semua 4`}
-									</span>
-									<ChevronDown
-										class="size-3.5 transition-transform duration-200 {showAllSignals
-											? 'rotate-180'
-											: ''}"
-										aria-hidden="true"
-									/>
-								</span>
-							</button>
+								<ChevronDown
+									class="size-3.5 transition-transform duration-200 {showAllSignals
+										? 'rotate-180'
+										: ''}"
+									aria-hidden="true"
+								/>
+							</span>
+						</button>
 
-							<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-								{#each pointSummary.menus.slice(0, 2) as menu (menu.id)}
-									{@const pct = Math.round((menu.earnedPoints / menu.maxPoints) * 100)}
-									<a
-										href={resolve(menu.href as '/app/checkin' | '/app/focus')}
-										class="group flex flex-col gap-1.5"
+						<div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-6">
+							{#each pointSummary.menus.slice(0, 2) as menu (menu.id)}
+								{@const pct = Math.round((menu.earnedPoints / menu.maxPoints) * 100)}
+								{@const MenuIcon = MENU_ICON_MAP[menu.id]}
+								<a
+									href={resolve(menu.href as '/app/checkin' | '/app/focus')}
+									class="group block min-w-0"
+								>
+									<div
+										class="font-metric mb-2 flex items-center justify-between gap-3 text-xs leading-4 font-medium"
 									>
-										<div class="font-metric flex items-center justify-between gap-2 text-xs">
-											<span class="truncate text-on-deep-2 group-hover:text-white">
+										<span class="inline-flex min-w-0 items-center gap-2 truncate text-[#CBD5E1]">
+											<MenuIcon
+												class="size-[15px] shrink-0 {MENU_ICON_COLOR[menu.id]}"
+												aria-hidden="true"
+											/>
+											<span class="truncate group-hover:text-white group-hover:underline">
 												{menu.label}
 											</span>
-											<span class="shrink-0 font-medium text-white">
-												{menu.earnedPoints}/{menu.maxPoints} pt
-											</span>
-										</div>
-										<div class="relative h-2 w-full rounded-full bg-white/15">
-											<div
-												class="h-full rounded-full transition-[width] duration-500 ease-out {menu.filled
-													? 'bg-[#2DD4BF]'
-													: 'bg-white/25'}"
-												style="width: {menu.filled ? Math.max(8, pct) : 0}%;"
-											></div>
-										</div>
+										</span>
+										<span class="shrink-0 whitespace-nowrap text-white">
+											{menu.earnedPoints}/{menu.maxPoints} pt
+										</span>
+									</div>
+									<div class="h-[9px] overflow-hidden rounded-full bg-white/15">
 										<div
-											class="flex items-center justify-between gap-2 text-[11px] leading-tight text-on-deep-2"
+											class="h-full rounded-full transition-[width] duration-500 ease-out {menu.filled
+												? MENU_BAR_COLOR[menu.id]
+												: 'bg-white/25'}"
+											style="width: {menu.filled ? Math.max(8, pct) : 0}%;"
+										></div>
+									</div>
+									<div
+										class="mt-1.5 flex items-center justify-between gap-2 text-xs leading-4 text-[#CBD5E1]"
+									>
+										<span class="truncate">{menu.statement}</span>
+										<span
+											class="font-metric shrink-0 font-medium {menu.filled
+												? 'text-[#99F6E4]'
+												: 'text-[#CBD5E1]/70'}"
 										>
-											<span class="truncate">{menu.statement}</span>
-											<span
-												class="font-metric shrink-0 {menu.filled
-													? 'text-[#99F6E4]'
-													: 'text-on-deep-2/70'}"
-											>
-												{menu.filled ? 'Terisi' : 'Belum diisi'}
-											</span>
-										</div>
-									</a>
-								{/each}
-							</div>
+											{menu.filled ? 'Terisi' : 'Belum diisi'}
+										</span>
+									</div>
+								</a>
+							{/each}
+						</div>
 
-							{#if showAllSignals}
-								<div
-									id="sinyal-detail-panel"
-									class="anim-fade-up flex flex-col gap-3 border-t border-white/15 pt-3"
-								>
-									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-										{#each pointSummary.menus.slice(2) as menu (menu.id)}
-											{@const pct = Math.round((menu.earnedPoints / menu.maxPoints) * 100)}
-											<a
-												href={resolve(menu.href as '/app' | '/app/focus-dna')}
-												class="group flex flex-col gap-1.5"
+						{#if showAllSignals}
+							<div
+								id="sinyal-detail-panel"
+								class="anim-fade-up flex flex-col gap-3 border-t border-white/15 pt-3"
+							>
+								<div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-6">
+									{#each pointSummary.menus.slice(2) as menu (menu.id)}
+										{@const pct = Math.round((menu.earnedPoints / menu.maxPoints) * 100)}
+										{@const MenuIcon = MENU_ICON_MAP[menu.id]}
+										<a
+											href={resolve(menu.href as '/app' | '/app/focus-dna')}
+											class="group block min-w-0"
+										>
+											<div
+												class="font-metric mb-2 flex items-center justify-between gap-3 text-xs leading-4 font-medium"
 											>
-												<div class="font-metric flex items-center justify-between gap-2 text-xs">
-													<span class="truncate text-on-deep-2 group-hover:text-white">
+												<span
+													class="inline-flex min-w-0 items-center gap-2 truncate text-[#CBD5E1]"
+												>
+													<MenuIcon
+														class="size-[15px] shrink-0 {MENU_ICON_COLOR[menu.id]}"
+														aria-hidden="true"
+													/>
+													<span class="truncate group-hover:text-white group-hover:underline">
 														{menu.label}
 													</span>
-													<span class="shrink-0 font-medium text-white">
-														{menu.earnedPoints}/{menu.maxPoints} pt
-													</span>
-												</div>
-												<div class="relative h-2 w-full rounded-full bg-white/15">
-													<div
-														class="h-full rounded-full transition-[width] duration-500 ease-out {menu.filled
-															? 'bg-[#38BDF8]'
-															: 'bg-white/25'}"
-														style="width: {menu.filled ? Math.max(8, pct) : 0}%;"
-													></div>
-												</div>
-												<p class="truncate text-[11px] text-on-deep-2">{menu.statement}</p>
-											</a>
-										{/each}
-									</div>
-									<div
-										class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
-									>
-										<p class="leading-relaxed">
-											Indeks dihitung langsung dari menu yang sudah diisi hari ini, walau baru satu
-											menu.
-										</p>
-										<a
-											href={resolve('/app/coach')}
-											class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
-										>
-											Bahas bersama Coach AI
-											<ArrowRight class="size-3.5" aria-hidden="true" />
-										</a>
-									</div>
-								</div>
-							{/if}
-						{:else if hasLiveSummary && dashboardData}
-							<button
-								type="button"
-								onclick={() => (showAllSignals = !showAllSignals)}
-								aria-expanded={showAllSignals}
-								aria-controls="sinyal-detail-panel"
-								class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
-							>
-								<span class="text-xs font-semibold text-white">
-									{dashboardData.explainer?.question || 'Kenapa saya bilang ini?'}
-								</span>
-								<span
-									class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
-								>
-									<span>
-										{#if liveFactors.length === 0}
-											Sinyal harian
-										{:else if showAllSignals}
-											{liveFactors.length} sinyal utama
-										{:else}
-											{Math.min(2, liveFactors.length)} sinyal utama
-										{/if}
-									</span>
-									<ChevronDown
-										class="size-3.5 transition-transform duration-200 {showAllSignals
-											? 'rotate-180'
-											: ''}"
-										aria-hidden="true"
-									/>
-								</span>
-							</button>
-
-							{#if primaryLiveFactors.length > 0}
-								<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-									{#each primaryLiveFactors as factor (factor.code)}
-										<div class="flex flex-col gap-1.5">
-											<div class="font-metric flex items-center justify-between gap-2 text-xs">
-												<span class="truncate text-on-deep-2">{factor.label}</span>
-												<span class="shrink-0 font-medium text-white">
-													{factor.valueText} vs {factor.baselineText}
+												</span>
+												<span class="shrink-0 whitespace-nowrap text-white">
+													{menu.earnedPoints}/{menu.maxPoints} pt
 												</span>
 											</div>
-											<div class="relative h-2 w-full rounded-full bg-white/15">
+											<div class="h-[9px] overflow-hidden rounded-full bg-white/15">
 												<div
-													class="h-full rounded-full transition-[width] duration-500 ease-out"
-													style="width: {factor.barPct}%; background-color: {factor.barColor};"
+													class="h-full rounded-full transition-[width] duration-500 ease-out {menu.filled
+														? MENU_BAR_COLOR[menu.id]
+														: 'bg-white/25'}"
+													style="width: {menu.filled ? Math.max(8, pct) : 0}%;"
 												></div>
-												<span
-													class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-													style="left: {factor.baselinePct}%;"
-													aria-hidden="true"
-												></span>
 											</div>
-											<div
-												class="flex items-center justify-between text-[11px] leading-none text-on-deep-2"
-											>
-												<span class="font-metric">Baseline {factor.baselineText}</span>
-												<span class="font-metric text-[#FDE68A]">{factor.sigmaText}</span>
-											</div>
-										</div>
+											<p class="mt-1.5 truncate text-xs leading-4 text-[#CBD5E1]">
+												{menu.statement}
+											</p>
+										</a>
 									{/each}
 								</div>
-							{:else}
-								<p class="text-xs leading-relaxed text-on-deep-2">
-									Sinyal harianmu sedang dianalisis terhadap baseline personal.
-								</p>
-							{/if}
-
-							{#if showAllSignals}
 								<div
-									id="sinyal-detail-panel"
-									class="anim-fade-up flex flex-col gap-3 border-t border-white/15 pt-3"
+									class="flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-[#CBD5E1]"
 								>
-									{#each extraLiveFactors as factor (factor.code)}
-										<div class="flex flex-col gap-1.5">
-											<div
-												class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs"
-											>
-												<span class="text-on-deep-2">{factor.label}</span>
-												<span class="font-medium text-white">
-													{factor.valueText} vs {factor.baselineText}
-													<span class="ml-1 text-[#FDE68A]">({factor.sigmaText})</span>
-												</span>
-											</div>
-											<div class="relative h-2 w-full rounded-full bg-white/15">
-												<div
-													class="h-full rounded-full transition-[width] duration-500 ease-out"
-													style="width: {factor.barPct}%; background-color: {factor.barColor};"
-												></div>
-												<span
-													class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-													style="left: {factor.baselinePct}%;"
-													aria-hidden="true"
-												></span>
-											</div>
-										</div>
-									{/each}
-									<div
-										class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
+									<p>
+										Indeks dihitung langsung dari menu yang sudah diisi hari ini, walau baru satu
+										menu.
+									</p>
+									<a
+										href={resolve('/app/coach')}
+										class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
 									>
-										<p class="leading-relaxed">
-											{dashboardData.disclaimer ||
-												'Angka dibandingkan dengan baseline personalmu sendiri, bukan standar klinis.'}
-										</p>
-										<a
-											href={resolve('/app/coach')}
-											class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
-										>
-											Bahas bersama Coach AI
-											<ArrowRight class="size-3.5" aria-hidden="true" />
-										</a>
-									</div>
-								</div>
-							{/if}
-						{:else}
-							<button
-								type="button"
-								onclick={() => (showAllSignals = !showAllSignals)}
-								aria-expanded={showAllSignals}
-								aria-controls="sinyal-detail-panel"
-								class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
-							>
-								<span class="text-xs font-semibold text-white">
-									{isPersonalMode ? 'Pratinjau · ' : ''}Kenapa saya bilang ini?
-								</span>
-								<span
-									class="font-metric inline-flex items-center gap-1 text-xs leading-none text-[#99F6E4]"
-								>
-									<span>
-										{showAllSignals
-											? `${TODAY_SUMMARY.explainerFactors.length} sinyal utama`
-											: '2 sinyal utama'}
-									</span>
-									<ChevronDown
-										class="size-3.5 transition-transform duration-200 {showAllSignals
-											? 'rotate-180'
-											: ''}"
-										aria-hidden="true"
-									/>
-								</span>
-							</button>
-
-							<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-								<!-- Sinyal 1: Waktu di Mindscape -->
-								<div class="flex flex-col gap-1.5">
-									<div class="font-metric flex items-center justify-between text-xs">
-										<span class="text-on-deep-2">Waktu di Mindscape</span>
-										<span class="font-medium text-white">
-											{formatNumber(mindscapeActiveHours, 1)}j aktif vs target {formatNumber(
-												mindscapeTargetHours,
-												1
-											)}j
-										</span>
-									</div>
-									<div class="relative h-2 w-full rounded-full bg-white/15">
-										<div
-											class="h-full rounded-full bg-[#38BDF8] transition-[width] duration-500 ease-out"
-											style="width: {mindscapeBarPct}%;"
-										></div>
-										<span
-											class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-											style="left: {mindscapeTargetPct}%;"
-											aria-hidden="true"
-										></span>
-									</div>
-									<div class="relative h-3.5">
-										<span
-											class="font-metric absolute -translate-x-1/2 text-[11px] leading-none text-on-deep-2"
-											style="left: {mindscapeTargetPct}%;"
-										>
-											Target
-										</span>
-									</div>
-								</div>
-
-								<!-- Sinyal 2: Tidur semalam (sinkron dengan checkin.today.sleepHours) -->
-								<div class="flex flex-col gap-1.5">
-									<div class="font-metric flex items-center justify-between text-xs">
-										<span class="text-on-deep-2">Tidur semalam</span>
-										<span class="font-medium text-white">
-											{formatNumber(todaySleep ?? TODAY_SUMMARY.sleep.hours, 1)}j vs {formatNumber(
-												TODAY_SUMMARY.sleep.baseline,
-												1
-											)}j
-										</span>
-									</div>
-									<div class="relative h-2 w-full rounded-full bg-white/15">
-										<div
-											class="h-full rounded-full bg-[#FBBF24] transition-[width] duration-500 ease-out"
-											style="width: {sleepBarPct}%;"
-										></div>
-										<span
-											class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-											style="left: {sleepBaselinePct}%;"
-											aria-hidden="true"
-										></span>
-									</div>
-									<div class="flex justify-end pr-[8%]">
-										<span class="font-metric text-[11px] text-on-deep-2">Baseline</span>
-									</div>
+										Bahas bersama Coach AI
+										<ArrowRight class="size-3.5" aria-hidden="true" />
+									</a>
 								</div>
 							</div>
+						{/if}
+					{:else if hasLiveSummary && dashboardData}
+						<button
+							type="button"
+							onclick={() => (showAllSignals = !showAllSignals)}
+							aria-expanded={showAllSignals}
+							aria-controls="sinyal-detail-panel"
+							class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+						>
+							<span class="text-xs leading-4 font-semibold text-white">
+								{dashboardData.explainer?.question || 'Kenapa saya bilang ini?'}
+							</span>
+							<span
+								class="font-metric inline-flex items-center gap-1 text-xs leading-none font-medium text-[#99f6e4]"
+							>
+								<span>
+									{#if liveFactors.length === 0}
+										Sinyal harian
+									{:else if showAllSignals}
+										{liveFactors.length} sinyal utama
+									{:else}
+										{Math.min(2, liveFactors.length)} sinyal utama
+									{/if}
+								</span>
+								<ChevronDown
+									class="size-3.5 transition-transform duration-200 {showAllSignals
+										? 'rotate-180'
+										: ''}"
+									aria-hidden="true"
+								/>
+							</span>
+						</button>
 
-							<!-- Detail Faktor ke-3 (tab_leave) saat diklik -->
-							{#if showAllSignals && tabFactor}
-								<div
-									id="sinyal-detail-panel"
-									class="anim-fade-up flex flex-col gap-2.5 border-t border-white/15 pt-3"
-								>
-									<div class="flex flex-col gap-1.5">
+						{#if primaryLiveFactors.length > 0}
+							<div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-6">
+								{#each primaryLiveFactors as factor (factor.code)}
+									<div class="min-w-0">
 										<div
-											class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs"
+											class="font-metric mb-2 flex items-center justify-between gap-2 text-xs leading-4 font-medium"
 										>
-											<span class="text-on-deep-2">{tabFactor.label}</span>
-											<span class="font-medium text-white">
-												{TODAY_SUMMARY.windowSignals.tabLeavePerWindow} vs
-												{TODAY_SUMMARY.windowSignals.baselineTabLeave} kali /
-												{TODAY_SUMMARY.windowSignals.windowMinutes} mnt
-												<span class="ml-1 text-[#FDE68A]">({tabFactor.delta})</span>
+											<span class="truncate text-[#CBD5E1]">{factor.label}</span>
+											<span class="shrink-0 whitespace-nowrap text-white">
+												{factor.valueText} vs {factor.baselineText}
 											</span>
 										</div>
-										<div class="relative h-2 w-full rounded-full bg-white/15">
+										<div class="relative h-[9px] w-full rounded-full bg-[#dcf9f5]/16">
 											<div
-												class="h-full rounded-full bg-[#F59E0B] transition-[width] duration-500 ease-out"
-												style="width: {tabBarPct}%;"
+												class="h-full rounded-full transition-[width] duration-500 ease-out"
+												style="width: {factor.barPct}%; background-color: {factor.barColor};"
 											></div>
 											<span
-												class="absolute -top-1 -bottom-1 border-l-2 border-dashed border-white/90"
-												style="left: {tabBaselinePct}%;"
+												class="absolute -top-0.5 -bottom-0.5 border-l-2 border-dashed border-white/90"
+												style="left: {factor.baselinePct}%;"
+												aria-hidden="true"
+											></span>
+										</div>
+										<div
+											class="font-metric mt-1.5 flex items-center justify-between text-xs leading-none font-medium text-[#CBD5E1]"
+										>
+											<span>Baseline {factor.baselineText}</span>
+											<span class="text-[#FDE68A]">{factor.sigmaText}</span>
+										</div>
+									</div>
+								{/each}
+							</div>
+						{:else}
+							<p class="text-xs leading-relaxed text-[#CBD5E1]">
+								Sinyal harianmu sedang dianalisis terhadap baseline personal.
+							</p>
+						{/if}
+
+						{#if showAllSignals}
+							<div
+								id="sinyal-detail-panel"
+								class="anim-fade-up flex flex-col gap-3 border-t border-[#dffffa]/16 pt-3"
+							>
+								{#each extraLiveFactors as factor (factor.code)}
+									<div class="flex flex-col gap-1.5">
+										<div
+											class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs leading-4 font-medium"
+										>
+											<span class="text-[#CBD5E1]">{factor.label}</span>
+											<span class="text-white">
+												{factor.valueText} vs {factor.baselineText}
+												<span class="ml-1 text-[#FDE68A]">({factor.sigmaText})</span>
+											</span>
+										</div>
+										<div class="relative h-[9px] w-full rounded-full bg-[#dcf9f5]/16">
+											<div
+												class="h-full rounded-full transition-[width] duration-500 ease-out"
+												style="width: {factor.barPct}%; background-color: {factor.barColor};"
+											></div>
+											<span
+												class="absolute -top-0.5 -bottom-0.5 border-l-2 border-dashed border-white/90"
+												style="left: {factor.baselinePct}%;"
 												aria-hidden="true"
 											></span>
 										</div>
 									</div>
-									<div
-										class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-deep-2"
+								{/each}
+								<div
+									class="flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-[#CBD5E1]"
+								>
+									<p>
+										{dashboardData.disclaimer ||
+											'Angka dibandingkan dengan baseline personalmu sendiri, bukan standar klinis.'}
+									</p>
+									<a
+										href={resolve('/app/coach')}
+										class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
 									>
-										<p class="leading-relaxed">{tabFactor.note}</p>
-										<a
-											href={resolve(TODAY_SUMMARY.insight.actionHref)}
-											class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
-										>
-											{TODAY_SUMMARY.insight.actionLabel}
-											<ArrowRight class="size-3.5" aria-hidden="true" />
-										</a>
-									</div>
+										Bahas bersama Coach AI
+										<ArrowRight class="size-3.5" aria-hidden="true" />
+									</a>
 								</div>
-							{/if}
+							</div>
 						{/if}
-					</div>
-				</div>
-
-				<!-- Kolom Kanan: Indeks Stres + Sub-stats -->
-				<div
-					class="order-1 flex flex-col items-start justify-center gap-3.5 lg:order-2 lg:items-end lg:border-l lg:border-white/15 lg:pl-6"
-				>
-					<div
-						class="flex w-full items-end justify-between gap-3 lg:w-auto lg:flex-col lg:items-end lg:gap-1"
-					>
-						<div class="flex flex-col items-start gap-1 lg:items-end">
-							<span class="font-metric text-xs leading-none text-on-deep-2">
-								Indeks stres saat ini
+					{:else}
+						<button
+							type="button"
+							onclick={() => (showAllSignals = !showAllSignals)}
+							aria-expanded={showAllSignals}
+							aria-controls="sinyal-detail-panel"
+							class="flex w-full items-center justify-between gap-2 text-left transition-opacity hover:opacity-90"
+						>
+							<span class="text-xs leading-4 font-semibold text-white">
+								{isPersonalMode ? 'Pratinjau · ' : ''}Kenapa saya bilang ini?
 							</span>
-							<div class="flex items-baseline gap-1.5">
-								{#if stressScore !== null}
-									<CountUp
-										value={stressScore}
-										class="font-display text-[56px] leading-none font-medium text-white sm:text-[68px]"
-									/>
-								{:else}
-									<span
-										class="font-display text-[56px] leading-none font-medium text-white/80 sm:text-[68px]"
-									>
-										—
+							<span
+								class="font-metric inline-flex items-center gap-1 text-xs leading-none font-medium text-[#99f6e4]"
+							>
+								<span>
+									{showAllSignals
+										? `${TODAY_SUMMARY.explainerFactors.length} sinyal utama`
+										: '2 sinyal utama'}
+								</span>
+								<ChevronDown
+									class="size-3.5 transition-transform duration-200 {showAllSignals
+										? 'rotate-180'
+										: ''}"
+									aria-hidden="true"
+								/>
+							</span>
+						</button>
+
+						<div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-6">
+							<!-- Sinyal 1: Waktu di Mindscape -->
+							<div class="min-w-0">
+								<div
+									class="font-metric mb-2 flex items-center justify-between gap-2 text-xs leading-4 font-medium"
+								>
+									<span class="text-[#CBD5E1]">Waktu di Mindscape</span>
+									<span class="whitespace-nowrap text-white">
+										{formatNumber(mindscapeActiveHours, 1)}j aktif vs target {formatNumber(
+											mindscapeTargetHours,
+											1
+										)}j
 									</span>
-								{/if}
-								<span class="font-metric text-sm text-on-deep-2">/100</span>
+								</div>
+								<div class="relative h-[9px] w-full rounded-full bg-[#dcf9f5]/16">
+									<div
+										class="hero-progress-fill h-full rounded-full transition-[width] duration-500 ease-out"
+										style="width: {mindscapeBarPct}%;"
+									></div>
+									<span
+										class="absolute -top-0.5 -bottom-0.5 border-l-2 border-dashed border-white/90"
+										style="left: {mindscapeTargetPct}%;"
+										aria-hidden="true"
+									></span>
+								</div>
+								<div class="relative mt-1 h-4">
+									<span
+										class="font-metric absolute -translate-x-1/2 text-xs leading-none font-medium text-[#CBD5E1]"
+										style="left: {mindscapeTargetPct}%;"
+									>
+										Target
+									</span>
+								</div>
+							</div>
+
+							<!-- Sinyal 2: Tidur semalam (sinkron dengan checkin.today.sleepHours) -->
+							<div class="min-w-0">
+								<div
+									class="font-metric mb-2 flex items-center justify-between gap-2 text-xs leading-4 font-medium"
+								>
+									<span class="text-[#CBD5E1]">Tidur semalam</span>
+									<span class="whitespace-nowrap text-white">
+										{formatNumber(todaySleep ?? TODAY_SUMMARY.sleep.hours, 1)}j vs {formatNumber(
+											TODAY_SUMMARY.sleep.baseline,
+											1
+										)}j
+									</span>
+								</div>
+								<div class="relative h-[9px] w-full rounded-full bg-[#dcf9f5]/16">
+									<div
+										class="h-full rounded-full bg-[#FBBF24] transition-[width] duration-500 ease-out"
+										style="width: {sleepBarPct}%;"
+									></div>
+									<span
+										class="absolute -top-0.5 -bottom-0.5 border-l-2 border-dashed border-white/90"
+										style="left: {sleepBaselinePct}%;"
+										aria-hidden="true"
+									></span>
+								</div>
+								<div class="mt-1 flex justify-end pr-[8%]">
+									<span class="font-metric text-xs leading-none font-medium text-[#CBD5E1]">
+										Baseline
+									</span>
+								</div>
 							</div>
 						</div>
 
-						<span
-							class="font-metric inline-flex items-center rounded-full border px-3 py-1 text-xs lg:mt-1 {stressSigma !==
-							null
-								? 'border-[#FBBF24]/45 bg-[#F59E0B]/20 text-[#FDE68A]'
-								: 'border-white/20 bg-white/10 text-on-deep-2'}"
-						>
-							{#if stressSigma !== null}
-								{formatSigma(stressSigma)} · {sigmaCaption}
-							{:else}
-								{sigmaCaption}
-							{/if}
-						</span>
-					</div>
-
-					<div class="font-metric flex flex-wrap items-center gap-2.5 pt-1 text-xs text-[#E2E8F0]">
-						<span class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5">
-							Fokus {focusScore !== null ? focusScore : '—'}
-						</span>
-						<span class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5">
-							Tidur {todaySleep !== null ? `${formatNumber(todaySleep, 1)} jam` : '—'}
-						</span>
-					</div>
+						<!-- Detail Faktor ke-3 (tab_leave) saat diklik -->
+						{#if showAllSignals && tabFactor}
+							<div
+								id="sinyal-detail-panel"
+								class="anim-fade-up flex flex-col gap-2.5 border-t border-[#dffffa]/16 pt-3"
+							>
+								<div class="flex flex-col gap-1.5">
+									<div
+										class="font-metric flex flex-wrap items-center justify-between gap-2 text-xs leading-4 font-medium"
+									>
+										<span class="text-[#CBD5E1]">{tabFactor.label}</span>
+										<span class="text-white">
+											{TODAY_SUMMARY.windowSignals.tabLeavePerWindow} vs
+											{TODAY_SUMMARY.windowSignals.baselineTabLeave} kali /
+											{TODAY_SUMMARY.windowSignals.windowMinutes} mnt
+											<span class="ml-1 text-[#FDE68A]">({tabFactor.delta})</span>
+										</span>
+									</div>
+									<div class="relative h-[9px] w-full rounded-full bg-[#dcf9f5]/16">
+										<div
+											class="h-full rounded-full bg-[#F59E0B] transition-[width] duration-500 ease-out"
+											style="width: {tabBarPct}%;"
+										></div>
+										<span
+											class="absolute -top-0.5 -bottom-0.5 border-l-2 border-dashed border-white/90"
+											style="left: {tabBaselinePct}%;"
+											aria-hidden="true"
+										></span>
+									</div>
+								</div>
+								<div
+									class="flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-[#CBD5E1]"
+								>
+									<p>{tabFactor.note}</p>
+									<a
+										href={resolve(TODAY_SUMMARY.insight.actionHref)}
+										class="inline-flex items-center gap-1 font-semibold text-[#99F6E4] hover:underline"
+									>
+										{TODAY_SUMMARY.insight.actionLabel}
+										<ArrowRight class="size-3.5" aria-hidden="true" />
+									</a>
+								</div>
+							</div>
+						{/if}
+					{/if}
 				</div>
 			</div>
-		</DeepPanel>
+
+			<!-- Kolom Kanan: Indeks Stres + Sub-stats -->
+			<div
+				class="relative z-10 mx-5 mb-5 flex flex-col items-center justify-center border-t border-[#dffffa]/22 pt-4 text-center lg:mx-0 lg:my-[34px] lg:mr-8 lg:ml-2.5 lg:border-t-0 lg:border-l lg:border-[#dffffa]/24 lg:pt-4 lg:pr-3 lg:pb-3 lg:pl-8"
+			>
+				<span class="font-metric text-xs leading-none font-medium text-[#CBD5E1]">
+					Indeks stres saat ini
+				</span>
+				<div class="my-1 mb-2.5 flex items-baseline gap-2">
+					{#if stressScore !== null}
+						<CountUp
+							value={stressScore}
+							class="font-display text-[56px] leading-none font-medium text-white sm:text-[68px]"
+						/>
+					{:else}
+						<span
+							class="font-display text-[56px] leading-none font-medium text-white/80 sm:text-[68px]"
+						>
+							—
+						</span>
+					{/if}
+					<span class="font-metric text-[13px] leading-[18px] font-medium text-[#CBD5E1]">/100</span>
+				</div>
+
+				<span
+					class="font-metric mb-3 inline-flex items-center rounded-full border px-3 py-1 text-xs leading-4 font-medium {stressSigma !==
+						null || heroTone === 'amber'
+						? 'border-[#FBBF24]/45 bg-[#F59E0B]/20 text-[#FDE68A]'
+						: 'border-[#2DD4BF]/40 bg-[#14B8A6]/18 text-[#99F6E4]'}"
+				>
+					{#if stressSigma !== null}
+						{formatSigma(stressSigma)} · {sigmaCaption}
+					{:else}
+						{sigmaCaption}
+					{/if}
+				</span>
+
+				<div class="flex flex-wrap justify-center gap-2">
+					<span
+						class="font-metric inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs leading-4 font-medium text-[#E2E8F0]"
+					>
+						<Crosshair class="size-[15px] shrink-0 text-[#38BDF8]" aria-hidden="true" />
+						<span>Fokus {focusScore !== null ? focusScore : '—'}</span>
+					</span>
+					<span
+						class="font-metric inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs leading-4 font-medium text-[#E2E8F0]"
+					>
+						<Moon
+							class="size-[15px] shrink-0 {todaySleep !== null && todaySleep < 6.5
+								? 'text-[#FBBF24]'
+								: 'text-[#2DD4BF]'}"
+							aria-hidden="true"
+						/>
+						<span>Tidur {todaySleep !== null ? `${formatNumber(todaySleep, 1)} jam` : '—'}</span>
+					</span>
+				</div>
+			</div>
+		</section>
 
 		<!-- 3. Aksi Cepat Utama: Langkah Ringan Hari Ini / Recharge Quest -->
 		<MicroBreakCard
@@ -1772,3 +2017,32 @@
 		{/if}
 	{/if}
 </div>
+
+<style>
+	.hero-atmospheric {
+		background: linear-gradient(112deg, #063743 0%, #0b5360 57%, #0b6870 100%);
+		box-shadow: 0 22px 48px rgba(9, 69, 77, 0.16);
+	}
+	.hero-atmospheric::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background:
+			radial-gradient(ellipse at 83% 14%, rgba(104, 205, 194, 0.18), transparent 27%),
+			linear-gradient(110deg, rgba(2, 35, 47, 0.3), transparent 70%);
+	}
+	.hero-progress-fill {
+		background: linear-gradient(90deg, #2dc6b2, #5addc9);
+	}
+	:global([data-theme='dark']) .hero-atmospheric {
+		border: 1px solid var(--border);
+		background: linear-gradient(112deg, #081e29 0%, #0b3a47 57%, #0d4f58 100%);
+	}
+	@media (prefers-color-scheme: dark) {
+		:global([data-theme='system']) .hero-atmospheric {
+			border: 1px solid var(--border);
+			background: linear-gradient(112deg, #081e29 0%, #0b3a47 57%, #0d4f58 100%);
+		}
+	}
+</style>

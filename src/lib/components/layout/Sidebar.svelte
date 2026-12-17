@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Sun, Moon, Monitor, LogOut, LogIn } from '@lucide/svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/components/domain/BrandMark.svelte';
@@ -9,8 +8,7 @@
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { baselineStatus } from '#lib/stores/baseline.svelte.js';
 	import { theme, type ThemeChoice } from '#lib/stores/theme.svelte.js';
-	import { toast } from '#lib/stores/toast.svelte.js';
-	import { DESKTOP_NAV, isNavActive } from './nav.js';
+	import { DESKTOP_NAV, isNavActive, logoutSession } from './nav.js';
 
 	let loggingOut = $state(false);
 
@@ -18,11 +16,7 @@
 		if (loggingOut) return;
 		loggingOut = true;
 		try {
-			await auth.logout();
-			toast.push('Kamu sudah keluar dari sesi.', 'neutral');
-			await goto(resolve('/masuk'));
-		} catch {
-			toast.push('Gagal keluar dari sesi. Coba lagi sebentar.', 'amber');
+			await logoutSession();
 		} finally {
 			loggingOut = false;
 		}
@@ -53,8 +47,12 @@
 >
 	<div class="flex flex-col gap-6">
 		<div class="flex flex-col gap-2.5 sm:items-center lg:items-start lg:px-1 lg:py-1">
-			<BrandMark href="/" class="hidden text-heading lg:inline-flex" />
-			<BrandMark href="/" compact class="text-heading lg:hidden" />
+			<span class="hidden lg:inline-flex">
+				<BrandMark href="/" class="text-heading" />
+			</span>
+			<span class="inline-flex lg:hidden">
+				<BrandMark href="/" compact class="text-heading" />
+			</span>
 			{#if auth.isResolving}
 				<span class="hidden lg:block" aria-busy="true">
 					<Skeleton class="h-6 w-28 rounded-full" />

@@ -8,6 +8,10 @@ import {
 	Shield,
 	BarChart3
 } from '@lucide/svelte';
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
+import { auth } from '#lib/stores/auth.svelte.js';
+import { toast } from '#lib/stores/toast.svelte.js';
 import type { IconComponent } from '#lib/types/ui.js';
 import type { RouteId } from '$app/types';
 
@@ -56,4 +60,17 @@ export function getPageTitle(pathname: string): string {
 	if (pathname.startsWith('/app/coach')) return 'Coach AI';
 	if (pathname.startsWith('/app/privasi')) return 'Pusat Privasi';
 	return 'Mindscape';
+}
+
+/** Keluar dari sesi aktif, tampilkan notifikasi, lalu arahkan ke halaman masuk. */
+export async function logoutSession(): Promise<boolean> {
+	try {
+		await auth.logout();
+		toast.push('Kamu sudah keluar dari sesi.', 'neutral');
+		await goto(resolve('/masuk'));
+		return true;
+	} catch {
+		toast.push('Gagal keluar dari sesi. Coba lagi sebentar.', 'amber');
+		return false;
+	}
 }

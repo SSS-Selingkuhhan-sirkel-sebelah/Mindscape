@@ -28,6 +28,7 @@
 	import { formatNumber } from '#lib/utils/format.js';
 	import { DURATION, motionSafe } from '#lib/utils/motion.js';
 	import CheckinScenery from './CheckinScenery.svelte';
+	import EnergySlider from './EnergySlider.svelte';
 	import StressSlider from './StressSlider.svelte';
 
 	type SleepCalc = { valid: boolean; hours: number; label: string };
@@ -126,17 +127,20 @@
 		evaluateAutoAdvance({ mood, energyAnswered, sleepValid: sleepCalc.valid });
 	}
 
-	function selectEnergy(level: number) {
-		energy = level;
+	/*
+	 * Interaksi pertama dengan slider Energi (tekan, geser, keyboard) menandai Energi terjawab.
+	 * Slider tidak pernah menjadwalkan auto-advance; ia hanya membatalkan timer yang tertunda,
+	 * sehingga kartu tidak berpindah saat slider sedang digeser. Pemicunya hanya pilihan Mood.
+	 */
+	function handleEnergyChange() {
 		energyAnswered = true;
-		evaluateAutoAdvance({ mood, energyAnswered: true, sleepValid: sleepCalc.valid });
+		autoAdvance.cancel();
 	}
 
 	onDestroy(() => autoAdvance.cancel());
 
 	const LEVELS: ScaleLevel[] = [1, 2, 3, 4, 5];
 	const moodHints = LEVELS.map((lvl) => getScaleHint('mood', lvl));
-	const energyLabels = ['Sangat rendah', 'Rendah', 'Sedang', 'Baik', 'Penuh'];
 	const MOOD_REQUIRED_MSG = 'Pilih suasana hatimu terlebih dahulu.';
 
 	function goTo(target: CardStep) {
@@ -262,52 +266,8 @@
 								error={canAdvance ? undefined : MOOD_REQUIRED_MSG}
 							/>
 						</div>
-						<div data-question="energy" class="flex flex-col gap-2">
-							<div class="flex items-baseline justify-between gap-2">
-								<span id="energy-label-{step}" class="text-base font-semibold text-heading">
-									Tingkat Energi
-								</span>
-								<span class="font-metric text-xs text-ink-2">
-									{energyLabels[energy - 1]} · {energy}/5
-								</span>
-							</div>
-							<div
-								role="radiogroup"
-								aria-labelledby="energy-label-{step}"
-								class="grid grid-cols-5 gap-1 rounded-xl border border-border bg-canvas p-1"
-							>
-								{#each LEVELS as lvl, i (lvl)}
-									{@const active = energy === lvl}
-									<HintBubble
-										text={getScaleHint('energy', lvl)}
-										align={resolveBubbleAlign(i, LEVELS.length)}
-									>
-										{#snippet children({ describedby })}
-											<button
-												type="button"
-												role="radio"
-												aria-checked={active}
-												aria-label="Energi {lvl} dari 5 ({energyLabels[lvl - 1]})"
-												aria-describedby={describedby}
-												onclick={() => selectEnergy(lvl)}
-												class="font-metric press min-h-10 w-full rounded-lg text-sm font-semibold transition-all duration-[var(--dur-state)] {active
-													? 'border border-border bg-surface text-heading shadow-soft'
-													: 'border border-transparent text-ink-2 hover:text-heading'}"
-											>
-												{lvl}
-											</button>
-										{/snippet}
-									</HintBubble>
-								{/each}
-							</div>
-							<div
-								class="flex items-center justify-between px-1 text-[11px] text-ink-3"
-								aria-hidden="true"
-							>
-								<span>Rendah</span>
-								<span>Sedang</span>
-								<span>Penuh</span>
-							</div>
+						<div data-question="energy">
+							<EnergySlider bind:value={energy} onchange={handleEnergyChange} />
 						</div>
 					{:else if step === 2}
 						<!-- ============ Card 2: Stres dan Jam tidur ============ -->

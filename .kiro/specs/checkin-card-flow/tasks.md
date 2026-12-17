@@ -174,6 +174,14 @@ Bahasa implementasi: TypeScript dan Svelte 5 (runes), dengan pengujian memakai `
   - Jalankan `git diff package.json bun.lock` dan pastikan tidak ada dependensi baru.
   - Tanyakan kepada user bila ada pertanyaan.
 
+- [x] 9. Slider matahari untuk Tingkat Energi
+  - [x] 9.1 Ganti tombol Energi di Card 1 dengan slider matahari yang bisa digeser
+    - Buat `src/lib/components/checkin/EnergySlider.svelte` (pola seperti `StressSlider.svelte`): input `range` 1 sampai 5 yang bisa digeser dan diseret, dengan gagang berbentuk matahari. Semakin ke kanan, matahari semakin terang dan cahayanya semakin luas (ukuran halo, opasitas, dan sinar bertambah mulus secara kontinu, bukan loncat per tombol). Hanya `transform` dan `opacity` yang dianimasikan, dan gerak dimatikan saat Reduced_Motion.
+    - Tetap mendukung keyboard (panah, Home, End), `aria-valuetext` dari label level, dan keterangan `getScaleHint('energy', level)` lewat `HintBubble` pada label skala.
+    - Ganti blok tombol Energi di `CheckinFlow.svelte` dengan `EnergySlider`. `energyAnswered` menjadi `true` saat pengguna pertama kali menggeser atau menekan slider.
+    - Auto-advance Card 1: jangan pindah kartu saat slider sedang digeser. Auto-advance hanya dipicu oleh pilihan Mood, dan hanya bila Energi sudah dijawab. Sesuaikan `shouldScheduleAutoAdvance` dan test-nya bila perlu.
+    - _Requirements: 1.2, 3.1, 3.2, 5.1, 6.8_
+
 ## Task Dependency Graph
 
 Tugas yang menyunting berkas yang sama (`checkinFlow.test.ts`, `CheckinFlow.svelte`, dan `+page.svelte`) ditempatkan pada gelombang berbeda agar tidak terjadi konflik penulisan.
@@ -192,7 +200,8 @@ Tugas yang menyunting berkas yang sama (`checkinFlow.test.ts`, `CheckinFlow.svel
     { "id": 8, "tasks": ["7.3"] },
     { "id": 9, "tasks": ["7.4"] },
     { "id": 10, "tasks": ["7.5"] },
-    { "id": 11, "tasks": ["8"] }
+    { "id": 11, "tasks": ["8"] },
+    { "id": 12, "tasks": ["9.1"] }
   ]
 }
 ```

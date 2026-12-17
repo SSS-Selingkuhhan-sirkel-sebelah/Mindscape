@@ -112,7 +112,11 @@ export function isCardComplete(step: CardStep, a: CardAnswers): boolean {
 
 /* ------------------------------- Auto-advance ------------------------------- */
 
-/** Auto-advance hanya di Card 1, di luar Update_Mode, dengan Mood dan Energi terisi (Req 3.1, 3.3, 3.6). */
+/**
+ * Auto-advance hanya di Card 1, di luar Update_Mode, dengan Mood dan Energi terisi (Req 3.1, 3.3, 3.6).
+ * Fungsi ini dipanggil hanya dari pilihan Mood. Interaksi slider Energi tidak menjadwalkan
+ * auto-advance (hanya membatalkannya), agar kartu tidak berpindah saat slider digeser.
+ */
 export function shouldScheduleAutoAdvance(
 	step: CardStep,
 	a: CardAnswers,

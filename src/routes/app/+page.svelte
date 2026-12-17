@@ -38,7 +38,6 @@
 		formatIndonesianDate,
 		formatShortDate
 	} from '#lib/mock/demo.js';
-	import { MICRO_BREAKS } from '#lib/mock/should.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { safetyStore } from '#lib/stores/safety.svelte.js';
 	import { checkin } from '#lib/stores/checkin.svelte.js';
@@ -358,9 +357,6 @@
 				? (dashboardData?.data_days ?? 0)
 				: baselineStatus.activeDays
 	);
-	const weeklyBreaks = $derived(
-		isPersonalMode || isDemoMode ? (weeklyData?.questCompleted ?? 0) : MICRO_BREAKS.length
-	);
 
 	// Hero metrics (terpisah tegas: Akun Pribadi vs Akun Demo vs Tamu)
 	const liveSummary = $derived(hasLiveSummary ? (dashboardData?.summary ?? null) : null);
@@ -621,24 +617,6 @@
 				{greeting}, <AccentText>{displayName}.</AccentText>
 			</h1>
 			<p class="text-sm text-ink-2 sm:text-[15px]">{formattedDate}</p>
-			<p class="mt-0.5 inline-flex items-center gap-2 text-[13px] leading-[18px] text-teal">
-				<span class="size-1.5 shrink-0 rounded-full bg-teal" aria-hidden="true"></span>
-				<span>
-					{#if isPersonalMode}
-						{#if weeklyBreaks > 0}
-							Akun pribadi · Minggu ini kamu sudah menyelesaikan {weeklyBreaks} langkah pemulihan.
-						{:else}
-							Akun pribadi · Mulai dari check-in singkat atau satu jeda ringan hari ini.
-						{/if}
-					{:else if isDemoMode}
-						Mode Demo · 30 hari data simulasi aktif{weeklyBreaks > 0
-							? ` (${weeklyBreaks} langkah pemulihan minggu ini).`
-							: '.'}
-					{:else}
-						Minggu ini kamu sudah mengambil {weeklyBreaks} jeda tepat waktu.
-					{/if}
-				</span>
-			</p>
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2 print:hidden">

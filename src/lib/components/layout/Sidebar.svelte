@@ -52,7 +52,7 @@
 	class="sticky top-0 hidden h-dvh shrink-0 flex-col justify-between border-r border-border bg-surface sm:flex sm:w-[72px] sm:items-center sm:px-2 sm:py-5 lg:w-[230px] lg:items-stretch lg:p-6 print:hidden"
 >
 	<div class="flex flex-col gap-6">
-		<div class="flex flex-col gap-2.5 sm:items-center lg:items-start lg:px-2 lg:py-1">
+		<div class="flex flex-col gap-2.5 sm:items-center lg:items-start lg:px-1 lg:py-1">
 			<BrandMark href="/" class="hidden text-heading lg:inline-flex" />
 			<BrandMark href="/" compact class="text-heading lg:hidden" />
 			{#if auth.isResolving}
@@ -60,16 +60,26 @@
 					<Skeleton class="h-6 w-28 rounded-full" />
 				</span>
 			{:else if auth.isAuthenticated && auth.user}
-				<span
-					class="font-metric hidden max-w-full items-center truncate rounded-full border border-border bg-subtle/75 px-2.5 py-1 text-[12px] leading-4 text-ink-2 lg:inline-flex"
-					title={auth.user.email ?? auth.user.displayName}
-				>
-					{#if auth.user.isDemo}
-						Mode Demo · {baselineStatus.activeDays} Hari
-					{:else}
-						{auth.user.displayName}
+				<div class="hidden w-full flex-wrap items-center gap-1.5 lg:flex">
+					<span
+						class="font-metric inline-flex max-w-full items-center truncate rounded-full border border-border bg-subtle/75 px-2.5 py-1 text-[12px] leading-4 text-ink-2"
+						title={auth.user.email ?? auth.user.displayName}
+					>
+						{#if auth.user.isDemo}
+							Mode Demo · {baselineStatus.activeDays} Hari
+						{:else}
+							{auth.user.displayName}
+						{/if}
+					</span>
+					{#if !auth.user.isDemo}
+						<span
+							class="pointer-events-none inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border border-teal/30 bg-teal-subtle/70 px-2 py-1 text-[11px] leading-4 font-medium text-teal select-none"
+						>
+							<span class="size-1.5 shrink-0 rounded-full bg-teal" aria-hidden="true"></span>
+							<span>Akun pribadi</span>
+						</span>
 					{/if}
-				</span>
+				</div>
 			{:else}
 				<a
 					href={resolve('/masuk')}

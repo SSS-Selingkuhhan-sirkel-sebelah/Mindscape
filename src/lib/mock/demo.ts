@@ -1,7 +1,29 @@
 import type { DailyMetric, FocusTask, TodaySummary } from '#lib/types/domain.js';
 
-/** Satu sumber kebenaran tanggal demo agar konsisten di semua layar. */
-export const DEMO_TODAY = '2026-12-13';
+/** Mengambil tanggal kalender hari ini (YYYY-MM-DD) agar data demo & pratinjau selalu selaras hari ini. */
+export function getCurrentCalendarDate(date = new Date()): string {
+	if (typeof window !== 'undefined') {
+		const y = date.getFullYear();
+		const m = String(date.getMonth() + 1).padStart(2, '0');
+		const d = String(date.getDate()).padStart(2, '0');
+		return `${y}-${m}-${d}`;
+	}
+	try {
+		const formatted = new Intl.DateTimeFormat('en-CA', {
+			timeZone: 'Asia/Jakarta',
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		}).format(date);
+		if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
+	} catch {
+		// Fallback ke UTC bila Intl timeZone tidak tersedia.
+	}
+	return date.toISOString().slice(0, 10);
+}
+
+/** Satu sumber kebenaran tanggal demo agar konsisten di semua layar (selalu mengikuti hari ini). */
+export const DEMO_TODAY = getCurrentCalendarDate();
 
 const MONTH_SHORT = [
 	'Jan',
@@ -30,7 +52,7 @@ export function formatShortDate(isoDate: string): string {
 	return `${d} ${MONTH_SHORT[m - 1]}`;
 }
 
-function addDays(isoDate: string, delta: number): string {
+export function addIsoDays(isoDate: string, delta: number): string {
 	const [y, m, d] = isoDate.split('-').map(Number);
 	const dt = new Date(Date.UTC(y, m - 1, d + delta));
 	return dt.toISOString().slice(0, 10);
@@ -85,7 +107,7 @@ const RAW_30_DAYS: Array<
 ];
 
 export const DEMO_30_DAYS: DailyMetric[] = RAW_30_DAYS.map((row, idx) => {
-	const date = addDays(DEMO_TODAY, idx - (RAW_30_DAYS.length - 1));
+	const date = addIsoDays(DEMO_TODAY, idx - (RAW_30_DAYS.length - 1));
 	return {
 		date,
 		label: formatShortDate(date),

@@ -5,10 +5,20 @@
 	type Props = {
 		points: ForecastPoint[];
 		threshold: number;
+		/** Tanggal patokan "Hari Ini" (YYYY-MM-DD) agar label H-n / Hari Ini / H+n akurat secara kalender. */
+		anchorDate?: string;
+		/** Catatan opsional saat grafik menampilkan ilustrasi contoh (akun baru < 7 hari). */
+		previewNotice?: string | null;
 		class?: string;
 	};
 
-	let { points, threshold, class: className = '' }: Props = $props();
+	let {
+		points,
+		threshold,
+		anchorDate,
+		previewNotice = null,
+		class: className = ''
+	}: Props = $props();
 
 	const uid = $props.id();
 
@@ -79,12 +89,10 @@
 			x: xPos(splitIdx - 1 + k),
 			y: yPos(p.upper ?? p.value)
 		}));
-		const lowerCoords = [...forecastSlice]
-			.reverse()
-			.map((p, k) => {
-				const idx = splitIdx - 1 + (forecastSlice.length - 1 - k);
-				return { x: xPos(idx), y: yPos(p.lower ?? p.value) };
-			});
+		const lowerCoords = [...forecastSlice].reverse().map((p, k) => {
+			const idx = splitIdx - 1 + (forecastSlice.length - 1 - k);
+			return { x: xPos(idx), y: yPos(p.lower ?? p.value) };
+		});
 		const upperD = smoothSpline(upperCoords);
 		const lowerD = smoothSpline(lowerCoords).replace(/^M /, 'L ');
 		return `${upperD} ${lowerD} Z`;
@@ -92,13 +100,42 @@
 
 	const thresholdY = $derived(yPos(threshold));
 	const todayIdx = $derived(splitIdx > 0 ? splitIdx - 1 : -1);
+	const effectiveAnchorDate = $derived(
+		anchorDate ?? (todayIdx >= 0 ? points[todayIdx]?.date : undefined)
+	);
+	const dividerLabel = $derived(
+		todayIdx >= 0 && effectiveAnchorDate && points[todayIdx]?.date === effectiveAnchorDate
+			? 'Hari Ini'
+			: 'Terakhir'
+	);
 	const selected = $derived(points[currentIdx]);
 
 	const selectedX = $derived(xPos(currentIdx));
 	const selectedY = $derived(selected ? yPos(selected.value) : PAD.top);
 
+	function isoDayDiff(targetIso: string, baseIso: string): number | null {
+		const parse = (iso: string) => {
+			const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+			if (!m) return null;
+			return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+		};
+		const t = parse(targetIso);
+		const b = parse(baseIso);
+		if (t === null || b === null) return null;
+		return Math.round((t - b) / 86_400_000);
+	}
+
 	const offsetLabel = $derived.by(() => {
-		if (!selected || splitIdx <= 0) return '';
+		if (!selected) return '';
+		if (effectiveAnchorDate) {
+			const calDiff = isoDayDiff(selected.date, effectiveAnchorDate);
+			if (calDiff !== null) {
+				if (calDiff === 0) return '(Hari Ini)';
+				if (calDiff > 0) return `(H+${calDiff})`;
+				return `(H${calDiff})`;
+			}
+		}
+		if (splitIdx <= 0) return '';
 		const diff = currentIdx - (splitIdx - 1);
 		if (diff === 0) return '(Hari Ini)';
 		if (diff > 0) return `(H+${diff})`;
@@ -106,17 +143,21 @@
 	});
 
 	const tooltipText = $derived(
-		selected ? `${selected.label} ${offsetLabel} · Skor stres ${selected.value}` : ''
+		selected
+			? `${selected.label} ${offsetLabel} · ${selected.kind === 'forecast' ? 'Proyeksi beban' : 'Skor stres'} ${selected.value}`
+			: ''
 	);
-	const tooltipWidth = 236;
+	const tooltipWidth = 252;
 	const tooltipX = $derived(
 		Math.max(PAD.left, Math.min(W - PAD.right - tooltipWidth, selectedX - tooltipWidth / 2))
 	);
 	const tooltipY = $derived(selectedY > 74 ? selectedY - 46 : selectedY + 16);
 
-	const summaryText = $derived(
-		`Grafik prediksi stres 7 hari ke depan dari data aktual 7 hari terakhir. Ambang pribadi di ${threshold}, puncak prediksi mencapai ${Math.max(...points.filter((p) => p.kind === 'forecast').map((p) => p.value))} dengan rentang kepercayaan.`
-	);
+	const summaryText = $derived.by(() => {
+		const forecastValues = points.filter((p) => p.kind === 'forecast').map((p) => p.value);
+		const peak = forecastValues.length > 0 ? Math.max(...forecastValues) : 0;
+		return `Grafik prediksi beban stres 7 hari ke depan dari data aktual 7 hari terakhir. Ambang pribadi di ${threshold}, puncak prediksi mencapai ${peak} dengan rentang kepercayaan.`;
+	});
 
 	function handleKeydown(e: KeyboardEvent, idx: number) {
 		if (e.key === 'ArrowRight') {
@@ -135,10 +176,19 @@
 <Card padding="lg" class="flex flex-col gap-4 rounded-2xl {className}">
 	<div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
 		<div class="space-y-0.5">
-			<h2 class="font-display text-headline-md font-medium text-heading">Proyeksi beban stres · 14 hari</h2>
+			<h2 class="font-display text-headline-md font-medium text-heading">
+				Proyeksi beban stres · 14 hari
+			</h2>
 			<p class="text-xs text-ink-2">
-				Aktual 7 hari terakhir dan rentang kepercayaan 7 hari ke depan · Skor stres (0–100)
+				Aktual 7 hari terakhir dan rentang kepercayaan 7 hari ke depan · Skor beban stres (0–100)
 			</p>
+			{#if previewNotice}
+				<p
+					class="inline-flex items-center gap-1.5 rounded-full border border-ocean/25 bg-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-2"
+				>
+					{previewNotice}
+				</p>
+			{/if}
 		</div>
 
 		<div class="flex flex-wrap items-center gap-4 text-xs font-medium text-ink-2">
@@ -159,7 +209,12 @@
 
 	<!-- Chart Stage -->
 	<div class="w-full overflow-x-auto rounded-xl border border-border bg-canvas p-3 sm:p-4">
-		<svg viewBox="0 0 {W} {H}" class="h-auto w-full min-w-[640px]" role="img" aria-label={summaryText}>
+		<svg
+			viewBox="0 0 {W} {H}"
+			class="h-auto w-full min-w-[640px]"
+			role="img"
+			aria-label={summaryText}
+		>
 			<defs>
 				<linearGradient id="{uid}-actual-area" x1="0" y1="0" x2="0" y2="1">
 					<stop offset="0%" stop-color="var(--ocean)" stop-opacity="0.2" />
@@ -184,7 +239,14 @@
 			</defs>
 
 			<!-- Y-Axis Title -->
-			<text x={PAD.left} y="18" text-anchor="start" fill="var(--ink-2)" font-size="12" font-weight="600">
+			<text
+				x={PAD.left}
+				y="18"
+				text-anchor="start"
+				fill="var(--ink-2)"
+				font-size="12"
+				font-weight="600"
+			>
 				Skor stres (0–100)
 			</text>
 
@@ -245,7 +307,14 @@
 			<!-- Pemisah Hari Ini -->
 			{#if todayIdx >= 0}
 				{@const hx = xPos(todayIdx)}
-				<line x1={hx} y1="28" x2={hx} y2={PAD.top + innerH} stroke="var(--border-strong)" stroke-width="1" />
+				<line
+					x1={hx}
+					y1="28"
+					x2={hx}
+					y2={PAD.top + innerH}
+					stroke="var(--border-strong)"
+					stroke-width="1"
+				/>
 				<rect
 					x={hx - 36}
 					y="6"
@@ -265,7 +334,7 @@
 					font-weight="600"
 					class="font-metric"
 				>
-					Hari Ini
+					{dividerLabel}
 				</text>
 			{/if}
 
@@ -344,7 +413,9 @@
 						fill="transparent"
 						role="button"
 						tabindex="0"
-						aria-label="{p.label} ({p.kind === 'actual' ? 'aktual' : 'prediksi'}): skor {p.value}{p.lower !== undefined
+						aria-label="{p.label} ({p.kind === 'actual'
+							? 'aktual'
+							: 'prediksi'}): skor {p.value}{p.lower !== undefined
 							? `, rentang ${p.lower} hingga ${p.upper}`
 							: ''}"
 						onmouseenter={() => (activeIndex = i)}
@@ -378,7 +449,10 @@
 
 			<!-- Floating Deep Ocean Tooltip Pill -->
 			{#if selected}
-				<g transform="translate({tooltipX.toFixed(1)}, {tooltipY.toFixed(1)})" class="pointer-events-none">
+				<g
+					transform="translate({tooltipX.toFixed(1)}, {tooltipY.toFixed(1)})"
+					class="pointer-events-none"
+				>
 					<rect
 						x="0"
 						y="0"
@@ -407,15 +481,23 @@
 
 	<!-- Detail Strip untuk layar kecil & pembacaan rentang kepercayaan -->
 	{#if selected}
-		<div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 rounded-xl border border-border bg-subtle/60 px-4 py-2.5 text-xs text-ink-2">
+		<div
+			class="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 rounded-xl border border-border bg-subtle/60 px-4 py-2.5 text-xs text-ink-2"
+		>
 			<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
 				<span class="font-semibold text-heading">
-					{selected.label} {offsetLabel} · {selected.kind === 'actual' ? 'Aktual' : 'Prediksi'}
+					{selected.label}
+					{offsetLabel} · {selected.kind === 'actual' ? 'Aktual' : 'Prediksi'}
 				</span>
-				<span>Skor stres: <strong class="font-metric text-heading">{selected.value}</strong></span>
+				<span>
+					{selected.kind === 'forecast' ? 'Proyeksi beban:' : 'Skor stres:'}
+					<strong class="font-metric text-heading">{selected.value}</strong>
+				</span>
 				{#if selected.lower !== undefined && selected.upper !== undefined}
 					<span>
-						Rentang kepercayaan: <strong class="font-metric text-heading">{selected.lower}–{selected.upper}</strong>
+						Rentang kepercayaan: <strong class="font-metric text-heading">
+							{selected.lower}–{selected.upper}
+						</strong>
 					</span>
 				{/if}
 			</div>

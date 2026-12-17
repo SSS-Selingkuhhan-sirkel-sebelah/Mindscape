@@ -1,10 +1,10 @@
-import { DEMO_30_DAYS, DEMO_TODAY, formatShortDate } from './demo.js';
-
-function addDays(isoDate: string, delta: number): string {
-	const [y, m, d] = isoDate.split('-').map(Number);
-	const dt = new Date(Date.UTC(y, m - 1, d + delta));
-	return dt.toISOString().slice(0, 10);
-}
+import {
+	addIsoDays,
+	DEMO_30_DAYS,
+	DEMO_TODAY,
+	formatShortDate,
+	getCurrentCalendarDate
+} from './demo.js';
 
 export interface ForecastPoint {
 	date: string;
@@ -15,15 +15,9 @@ export interface ForecastPoint {
 	upper?: number;
 }
 
-const ACTUAL_LAST_7: ForecastPoint[] = DEMO_30_DAYS.slice(-7).map((d) => ({
-	date: d.date,
-	label: d.label,
-	kind: 'actual',
-	value: d.stress
-}));
-
-// Prediksi 7 hari deterministik (Holt-Winters aditif) dengan pita kepercayaan melebar bertahap.
-const FORECAST_NEXT_7: ForecastPoint[] = [
+const FORECAST_OFFSETS: ReadonlyArray<
+	readonly [offset: number, value: number, lower: number, upper: number]
+> = [
 	[1, 74, 68, 80],
 	[2, 76, 69, 83],
 	[3, 77, 69, 85],
@@ -31,45 +25,71 @@ const FORECAST_NEXT_7: ForecastPoint[] = [
 	[5, 73, 63, 83],
 	[6, 69, 58, 80],
 	[7, 66, 54, 78]
-].map(([offset, value, lower, upper]) => {
-	const date = addDays(DEMO_TODAY, offset);
-	return {
-		date,
-		label: formatShortDate(date),
-		kind: 'forecast' as const,
-		value,
-		lower,
-		upper
-	};
-});
+];
 
-export const FORECAST_DATA = {
-	riskPct: 64,
-	personalThreshold: 75,
-	peakDayLabel: FORECAST_NEXT_7[2].label,
-	peakScore: FORECAST_NEXT_7[2].value,
-	points: [...ACTUAL_LAST_7, ...FORECAST_NEXT_7],
-	drivers: [
-		{
-			id: 'd-sleep',
-			label: 'Defisit tidur kumulatif',
-			weight: '42%',
-			detail: 'Rata-rata tidur 3 malam terakhir 5,5 jam vs baseline 7,0 jam.'
-		},
-		{
-			id: 'd-tab',
-			label: 'Fragmentasi perhatian siang hari',
-			weight: '33%',
-			detail: 'Pindah tab di Focus Room mencapai 12 kali / 5 mnt (baseline 5).'
-		},
-		{
-			id: 'd-stress',
-			label: 'Tren skor stres 5 hari naik bertahap',
-			weight: '25%',
-			detail: 'Stres bergerak dari 59 ke 72 tanpa jeda pemulihan penuh.'
-		}
-	]
-};
+const DEMO_DRIVERS = [
+	{
+		id: 'd-sleep',
+		label: 'Defisit tidur kumulatif',
+		weight: '42%',
+		detail: 'Rata-rata tidur 3 malam terakhir 5,5 jam vs baseline 7,0 jam.'
+	},
+	{
+		id: 'd-tab',
+		label: 'Fragmentasi perhatian siang hari',
+		weight: '33%',
+		detail: 'Pindah tab di Focus Room mencapai 12 kali / 5 mnt (baseline 5).'
+	},
+	{
+		id: 'd-stress',
+		label: 'Tren skor stres 5 hari naik bertahap',
+		weight: '25%',
+		detail: 'Stres bergerak dari 59 ke 72 tanpa jeda pemulihan penuh.'
+	}
+];
+
+/**
+ * Menyusun data pratinjau 14 hari (7 hari terakhir sampai `anchorDate` + 7 hari ke depan).
+ * Selalu mengikuti tanggal hari ini agar grafik pratinjau tidak pernah menampilkan tanggal lampau.
+ */
+export function buildForecastPreview(anchorDate = getCurrentCalendarDate()) {
+	const recentTemplate = DEMO_30_DAYS.slice(-7);
+	const actualLast7: ForecastPoint[] = recentTemplate.map((d, idx) => {
+		const date = addIsoDays(anchorDate, idx - (recentTemplate.length - 1));
+		return {
+			date,
+			label: formatShortDate(date),
+			kind: 'actual',
+			value: d.stress
+		};
+	});
+
+	// Prediksi 7 hari deterministik (Holt-Winters aditif) dengan pita kepercayaan melebar bertahap.
+	const forecastNext7: ForecastPoint[] = FORECAST_OFFSETS.map(([offset, value, lower, upper]) => {
+		const date = addIsoDays(anchorDate, offset);
+		return {
+			date,
+			label: formatShortDate(date),
+			kind: 'forecast' as const,
+			value,
+			lower,
+			upper
+		};
+	});
+
+	return {
+		anchorDate,
+		riskPct: 64,
+		personalThreshold: 75,
+		peakDate: forecastNext7[2].date,
+		peakDayLabel: forecastNext7[2].label,
+		peakScore: forecastNext7[2].value,
+		points: [...actualLast7, ...forecastNext7],
+		drivers: DEMO_DRIVERS
+	};
+}
+
+export const FORECAST_DATA = buildForecastPreview(DEMO_TODAY);
 
 export interface MicroBreakItem {
 	id: 'napas' | 'regangan' | 'mata' | 'refleksi';

@@ -97,6 +97,11 @@ apps/web/
 
 ---
 
+## Mengakses Aplikasi
+
+- **Demo Akun 30 Hari:** Dari halaman utama, klik tombol demo untuk mencoba aplikasi dengan 30 hari data sintetis tanpa perlu mendaftar.
+- **Akun testing:** Kredensial akun testing dapat diminta melalui kanal privat dari pengelola. Email dan kata sandi tidak dicantumkan di README publik.
+
 ## Setup
 
 ### Prasyarat

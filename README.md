@@ -10,6 +10,31 @@ Dibuat oleh **SSS (Selingkuhan Sirkel Sebalah)** untuk SDG 3.
 
 > **Disclaimer:** Mindscape bukan alat diagnosis dan tidak menggantikan tenaga profesional kesehatan jiwa. Semua skor, prediksi, dan saran bersifat alat refleksi.
 
+## Kredensial Akses & Demo
+
+Mindscape menyediakan dua cara untuk mencoba aplikasi tanpa harus membuat akun baru.
+
+### 1. Mode Demo (30 Hari)
+
+Gunakan tombol **Coba Demo** pada halaman landing untuk langsung masuk ke aplikasi menggunakan data sintetis selama 30 hari.
+
+- Tidak memerlukan registrasi atau login.
+- Menggunakan data sintetis yang deterministik.
+- Dapat digunakan untuk menjelajahi fitur utama Mindscape.
+- Data demo terpisah dari data akun pengguna asli.
+
+### 2. Akun Testing
+
+Untuk mencoba aplikasi menggunakan akun pengujian, gunakan kredensial berikut:
+
+| Informasi | Kredensial |
+|---|---|
+| Email | `fauzan@gmail.com` |
+| Password | `12345678` |
+
+**Catatan:** Akun ini disediakan untuk keperluan pengujian dan demonstrasi aplikasi. Gunakan Mode Demo jika hanya ingin menjelajahi fitur tanpa menggunakan akun.
+
+
 ---
 
 ## Fitur Utama
@@ -96,11 +121,6 @@ apps/web/
 - `workspace.svelte.ts` menjadi cache lintas halaman agar perpindahan tab tidak berkedip kembali ke data kosong/demo.
 
 ---
-
-## Mengakses Aplikasi
-
-- **Demo Akun 30 Hari:** Dari halaman utama, klik tombol demo untuk mencoba aplikasi dengan 30 hari data sintetis tanpa perlu mendaftar.
-- **Akun testing:** Kredensial akun testing dapat diminta melalui kanal privat dari pengelola. Email dan kata sandi tidak dicantumkan di README publik.
 
 ## Setup
 

@@ -466,20 +466,31 @@ export interface ApiForecastDay {
 	risk_upper: number; // 0..1
 }
 
+/** Metode proyeksi dari backend (`forecast_engine.go`). Nilai lain tetap diterima demi kompatibilitas. */
+export type ApiForecastMethod = 'linear' | 'holt_winters' | (string & {});
+
+/** Arah tren rata-rata risiko 7 hari ke depan. */
+export type ApiForecastDirection = 'naik' | 'turun' | 'stabil';
+
+/** Level dari rata-rata risiko: < 0.33 rendah, < 0.66 sedang, selain itu tinggi. */
+export type ApiForecastRiskLevel = 'rendah' | 'sedang' | 'tinggi';
+
 export interface ApiForecastResponse {
 	status: 'belum_ada_data' | 'belum_cukup_data' | 'siap';
 	generated_on?: string;
-	method?: string;
+	/** `linear` (regresi linear) atau `holt_winters` (Holt-Winters musiman 7 hari). `omitempty` di server. */
+	method?: ApiForecastMethod;
 	data_days: number;
-	days_needed: number;
+	/** `omitempty` di server: tidak dikirim saat bernilai 0 (status `siap`). */
+	days_needed?: number;
 	horizon_days?: number;
 	window_days?: number;
 	summary?: {
 		average_risk: number;
 		peak_risk: number;
 		peak_date: string;
-		direction: string;
-		risk_level: string;
+		direction: ApiForecastDirection;
+		risk_level: ApiForecastRiskLevel;
 	} | null;
 	feedback?: ApiForecastFeedback | null;
 	drivers: ApiForecastDriver[];

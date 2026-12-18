@@ -21,6 +21,12 @@ import {
 } from '#lib/api/coach.js';
 import { addIsoDays } from '#lib/mock/demo.js';
 import { localDateKey } from '#lib/utils/focusLocal.js';
+import {
+	emptyPrediksiState,
+	mergePrediksiResults,
+	type PrediksiState,
+	type PrediksiStatus
+} from '#lib/utils/forecast/merge.js';
 
 /**
  * Cache reaktif lintas-halaman untuk data workspace yang sudah di-fetch dari API.
@@ -48,8 +54,13 @@ class WorkspaceStore {
 	coachConsentSignal = $state<string | null>(null);
 	networkError = $state<string | null>(null);
 
+	/** Status per endpoint (`/forecast`, `/insights/today`, `/quests/today`) untuk halaman Prediksi. */
+	prediksiStatus = $state<PrediksiStatus>(emptyPrediksiState().status);
+	prediksiLoading = $state(false);
+
 	private inflightCore: Promise<void> | null = null;
 	private inflightCoach: Promise<CoachInsightData | null> | null = null;
+	private inflightPrediksi: Promise<void> | null = null;
 
 	reset() {
 		this.userId = null;
@@ -68,8 +79,11 @@ class WorkspaceStore {
 		this.consentMessage = null;
 		this.coachConsentSignal = null;
 		this.networkError = null;
+		this.prediksiStatus = emptyPrediksiState().status;
+		this.prediksiLoading = false;
 		this.inflightCore = null;
 		this.inflightCoach = null;
+		this.inflightPrediksi = null;
 	}
 
 	invalidate() {
@@ -88,6 +102,9 @@ class WorkspaceStore {
 		this.consentSignal = null;
 		this.consentMessage = null;
 		this.coachConsentSignal = null;
+		this.prediksiStatus = emptyPrediksiState().status;
+		this.prediksiLoading = false;
+		this.inflightPrediksi = null;
 	}
 
 	upsertLocalCheckin(item: ApiCheckinItem) {
@@ -148,6 +165,13 @@ class WorkspaceStore {
 				return false;
 			};
 
+			// Isi status per endpoint untuk halaman Prediksi (data diisi oleh blok di bawah)
+			this.prediksiStatus = mergePrediksiResults(this.prediksiSnapshot(), {
+				forecast: forecastRes,
+				dashboard: dashRes,
+				quests: questsRes
+			}).status;
+
 			if (dashRes.status === 'fulfilled') {
 				this.dashboard = dashRes.value;
 			} else if (!recordConsent(dashRes.reason, 'typing_dynamics')) {
@@ -192,6 +216,61 @@ class WorkspaceStore {
 		})();
 
 		this.inflightCore = run;
+		return run;
+	}
+
+	private prediksiSnapshot(): PrediksiState {
+		return {
+			data: { forecast: this.forecast, dashboard: this.dashboard, quests: this.quests },
+			status: this.prediksiStatus
+		};
+	}
+
+	/**
+	 * Muat ulang `/forecast`, `/insights/today`, dan `/quests/today` secara single-flight.
+	 * Bila `loadCore` sedang berjalan, tunggu dulu; setelah itu request hanya dikirim bila
+	 * `force` atau ada endpoint yang gagal (selain consent). Hasil dibuang bila `userId` berubah.
+	 */
+	async refreshPrediksi(userId: string, opts: { force?: boolean } = {}): Promise<void> {
+		this.syncUser(userId);
+		if (this.inflightPrediksi) return this.inflightPrediksi;
+
+		const force = opts.force ?? false;
+		this.prediksiLoading = true;
+
+		const work = async () => {
+			if (this.inflightCore) {
+				await this.inflightCore;
+				if (this.userId !== userId) return;
+				const { forecast, dashboard, quests } = this.prediksiStatus;
+				const settled = [forecast, dashboard, quests].every((s) => s.ok || s.consentSignal);
+				if (!force && settled) return;
+			}
+
+			const [forecast, dashboard, quests] = await Promise.allSettled([
+				fetchBurnoutForecast(),
+				fetchDashboardToday(),
+				fetchQuestsToday()
+			]);
+
+			if (this.userId !== userId) return;
+
+			const merged = mergePrediksiResults(this.prediksiSnapshot(), { forecast, dashboard, quests });
+			this.forecast = merged.data.forecast;
+			this.dashboard = merged.data.dashboard;
+			this.quests = merged.data.quests;
+			this.prediksiStatus = merged.status;
+		};
+
+		const run: Promise<void> = work().finally(() => {
+			// Jangan sentuh state bila reset()/invalidate() sudah mengganti promise ini
+			if (this.inflightPrediksi === run) {
+				this.inflightPrediksi = null;
+				this.prediksiLoading = false;
+			}
+		});
+
+		this.inflightPrediksi = run;
 		return run;
 	}
 

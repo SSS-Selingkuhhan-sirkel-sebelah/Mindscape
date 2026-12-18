@@ -824,7 +824,7 @@
 				if (topDriver) return `Faktor utama pendorong risiko: ${topDriver}.`;
 				return `Arah tren 7 hari ke depan: ${forecastData.summary.direction || 'stabil'}.`;
 			}
-			return `Data pribadimu baru terkumpul ${forecastData.data_days} hari — butuh ${forecastData.days_needed} hari lagi untuk proyeksi 7 hari.`;
+			return `Data pribadimu baru terkumpul ${forecastData.data_days} hari — butuh ${forecastData.days_needed ?? Math.max(0, 7 - forecastData.data_days)} hari lagi untuk proyeksi 7 hari.`;
 		}
 		if (isPersonalMode) {
 			return 'Isi check-in harian dan aktifkan izin perilaku agar proyeksi burnout 7 hari personal terbentuk.';

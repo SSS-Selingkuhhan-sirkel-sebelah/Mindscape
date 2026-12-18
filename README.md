@@ -6,6 +6,8 @@ Mindscape adalah aplikasi web refleksi kesejahteraan dan ritme kerja. Aplikasi m
 
 Dibuat oleh **SSS (Selingkuhan Sirkel Sebalah)** untuk SDG 3.
 
+**Repositori Backend:** [`BackendMindScape`](https://github.com/SSS-Selingkuhhan-sirkel-sebelah/BackendMindScape)
+
 > **Disclaimer:** Mindscape bukan alat diagnosis dan tidak menggantikan tenaga profesional kesehatan jiwa. Semua skor, prediksi, dan saran bersifat alat refleksi.
 
 ---

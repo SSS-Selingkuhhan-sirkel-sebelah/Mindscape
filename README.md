@@ -1,56 +1,201 @@
-# sv
+# Mindscape
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+> **Ritme kerja yang lebih jujur, tanpa mengintip hidupmu.**
 
-## Creating a project
+Mindscape adalah aplikasi web refleksi kesejahteraan dan ritme kerja. Aplikasi membantu pengguna mengenali pola stres, fokus, tidur, dan kebiasaan kerja dengan membandingkannya terhadap **baseline pribadi sendiri** — bukan norma umum — serta menjelaskan angka di balik setiap insight.
 
-If you're seeing this, you've probably already done this step. Congrats!
+Dibuat oleh **SSS (Selingkuhan Sirkel Sebalah)** untuk SDG 3.
 
-```sh
-# create a new project
-npx sv create my-app
+> **Disclaimer:** Mindscape bukan alat diagnosis dan tidak menggantikan tenaga profesional kesehatan jiwa. Semua skor, prediksi, dan saran bersifat alat refleksi.
+
+---
+
+## Fitur Utama
+
+- **Landing & Mode Demo** — Coba Demo satu klik dengan 30 hari data sintetis deterministik, tanpa mendaftar.
+- **Akun & Onboarding Consent** — Daftar/masuk dengan cookie HttpOnly `ms_at`; toggle izin per sinyal dan mati secara default.
+- **Ringkasan Harian (`/app`)** — Skor stres/fokus vs baseline, tren 14 hari, insight utama, dan kartu "Kenapa saya bilang ini?".
+- **Check-in Harian (`/app/checkin`)** — Mood, energi, stres, tidur, catatan, tag, serta riwayat 7 hari.
+- **Focus Room (`/app/focus`)** — Timer fokus, tugas, catatan sesi, suara ambient Web Audio, dan pengiriman agregat window 5 menit tanpa isi ketikan.
+- **Focus DNA (`/app/focus-dna`)** — Pola jam emas/stabil/lesu, durasi optimal, dan jadwal yang dapat disimpan.
+- **Prediksi 7 Hari (`/app/prediksi`)** — Proyeksi risiko burnout dengan regresi linear atau Holt-Winters, disertai rentang dan faktor pendorong.
+- **Coach AI (`/app/coach`)** — Insight dan chat refleksi berbasis ringkasan angka, dengan fallback deterministik bila LLM tidak tersedia.
+- **Safety Net (`/bantuan`)** — Deteksi krisis rule-based, ruang bantuan resmi (119 ext. 8, darurat 112), dan penjedaan quest.
+- **Jam Produktif & Micro-break** — Pelacakan aktivitas, ritme per jam, latihan napas, dan istirahat singkat.
+- **Laporan Mingguan** — Ringkasan metrik 7 hari, pertanyaan refleksi, dan mode cetak/PDF lewat print stylesheet.
+- **Pusat Privasi (`/app/privasi`)** — Kelola consent per sinyal dan hapus seluruh data akun.
+- **Tema & Aksesibilitas** — Light/dark/system, dukungan keyboard, focus ring, dan `prefers-reduced-motion`.
+
+---
+
+## Arsitektur
+
+Aplikasi adalah **SPA SvelteKit** yang berkomunikasi dengan Mindscape API melalui JSON dan cookie HttpOnly. Tidak ada token yang disimpan di `localStorage`.
+
+```mermaid
+flowchart LR
+	Browser["Browser<br/>SvelteKit + Svelte 5"] -->|"/api & /healthz<br/>(proxy dev)"| API["Mindscape API<br/>/api/v1"]
+	Browser -.->|"HTTPS production"| API
+	API --> DB[("PostgreSQL")]
+	API -.-> LLM["LLM (opsional)"]
 ```
 
-To recreate this project with the same configuration:
+### Stack
 
-```sh
-# recreate this project
-bun x sv@1.10.0 create --template minimal --types ts --add prettier eslint --install bun Mindscape
+| Layer        | Teknologi                                                                    |
+| ------------ | ---------------------------------------------------------------------------- |
+| Framework    | SvelteKit + Svelte 5 (runes), TypeScript strict                              |
+| Build        | Vite, `@sveltejs/adapter-auto`, `@tailwindcss/vite`                          |
+| Styling & UI | Tailwind CSS v4, token CSS, `bits-ui`, `@lucide/svelte`, `tailwind-variants` |
+| Motion       | `motion`, CSS transition, View Transition API, menghormati reduced motion    |
+| Font         | Fraunces, Plus Jakarta Sans, JetBrains Mono (font lokal)                     |
+| Store        | Runes `.svelte.ts`: auth, consent, workspace, check-in, safety, tema, dll.   |
+| Kualitas     | `svelte-check`, ESLint typed, Prettier, `bun test`                           |
+| Runtime      | Bun (disarankan), `bun.lock`                                                 |
+
+### Struktur Direktori
+
+```text
+apps/web/
+├── .env.example              # Contoh env API
+├── static/                   # Aset statis
+├── src/
+│   ├── app.css               # Tailwind v4, font, token, theme inline
+│   ├── app.html              # Shell HTML + init tema
+│   ├── routes/
+│   │   ├── +page.svelte      # Landing & demo
+│   │   ├── masuk/            # Login / daftar
+│   │   ├── onboarding/       # Consent awal
+│   │   ├── tentang/ bantuan/ # Tentang & safety net
+│   │   ├── dev/komponen/     # Katalog komponen QA
+│   │   └── app/              # Ringkasan, focus, checkin, focus-dna,
+│   │                         # prediksi, coach, privasi
+│   └── lib/
+│       ├── api/              # HTTP client + mapper endpoint
+│       ├── components/       # ui/, domain/, layout/, checkin/
+│       ├── config/           # Site/tim & konfigurasi safety
+│       ├── mock/             # Data demo & fixture
+│       ├── stores/           # State reaktif (.svelte.ts)
+│       ├── styles/tokens.css # Token warna light/dark
+│       ├── types/            # Tipe domain & UI
+│       └── utils/            # Format, sesi, check-in, forecast, dll.
+├── vite.config.ts            # Proxy API, Tailwind, SvelteKit
+├── tsconfig.json
+├── eslint.config.js
+└── prettier.config.js
 ```
 
-## Adding features
+### Sesi dan Data
 
-Add features to your project with `sv add`:
+- Sesi menggunakan cookie **HttpOnly `ms_at`** dengan `credentials: 'include'`; tidak ada refresh token di client.
+- Respons `401` mengirim event `mindscape:auth-expired` untuk membersihkan state dan mengarahkan ke `/masuk`.
+- Mode sesi dibedakan eksplisit: `resolving`, `guest`, `demo`, `account`; data demo tidak pernah bocor ke akun asli.
+- Respons `403 CONSENT_REQUIRED` diarahkan ke banner consent sesuai `details.signal`.
+- `workspace.svelte.ts` menjadi cache lintas halaman agar perpindahan tab tidak berkedip kembali ke data kosong/demo.
 
-```sh
-npx sv add
+---
+
+## Setup
+
+### Prasyarat
+
+- **Bun** (disarankan, repo memakai `bun.lock`)
+- **Git** dan browser modern
+
+### Langkah
+
+```bash
+# 1. Masuk ke folder aplikasi web
+cd Mindscape/apps/web
+
+# 2. Install dependensi
+bun install
+
+# 3. Salin konfigurasi environment
+cp .env.example .env
+
+# 4. Jalankan dev server
+bun run dev
 ```
 
-For example, to add Tailwind CSS:
+Buka URL yang ditampilkan Vite (biasanya `http://localhost:5173`). Untuk membuka otomatis:
 
-```sh
-npx sv add tailwindcss
+```bash
+bun run dev -- --open
 ```
 
-## Developing
+### Environment
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+| Variabel            | Fungsi                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL` | Base URL API lengkap `/api/v1`. Kosongkan saat dev lokal untuk memakai proxy Vite (`/api/v1`). |
+| `API_PROXY_TARGET`  | Origin backend tujuan proxy `/api` dan `/healthz` pada dev/preview.                            |
 
-```sh
-npm run dev
+Contoh `.env` untuk dev lokal (cookie tetap first-party):
 
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+```env
+VITE_API_BASE_URL=
+API_PROXY_TARGET=https://api-mindscape.kicauorgspark.my.id
 ```
 
-## Building
+Bila ingin memanggil API langsung tanpa proxy, isi `VITE_API_BASE_URL` dengan origin API beserta `/api/v1`.
 
-To create a production version of your app:
+### Build dan Preview
 
-```sh
-npm run build
+```bash
+bun run build
+bun run preview
 ```
 
-You can preview the production build with `npm run preview`.
+Konfigurasi memakai `@sveltejs/adapter-auto`; sesuaikan adapter dengan hosting target bila diperlukan.
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+---
+
+## Script Proyek
+
+| Script            | Kegunaan                                              |
+| ----------------- | ----------------------------------------------------- |
+| `bun run dev`     | Dev server dengan HMR dan proxy API                   |
+| `bun run build`   | Build produksi                                        |
+| `bun run preview` | Preview build produksi                                |
+| `bun run check`   | Typecheck Svelte + TypeScript (sync + `svelte-check`) |
+| `bun run test`    | Unit test (`bun test`)                                |
+| `bun run lint`    | Cek Prettier + ESLint                                 |
+| `bun run format`  | Format otomatis Prettier                              |
+| `bun run prepare` | Sinkronisasi tipe SvelteKit                           |
+
+---
+
+## Testing & Kualitas
+
+```bash
+bun run check
+bun run lint
+bun run test
+bun run build
+```
+
+- Unit test berada di samping modul (`src/lib/**/*.test.ts`), mencakup API client, check-in, forecast, point system, dan sesi.
+- ESLint memakai `typescript-eslint` type-checked, `eslint-plugin-svelte`, dan `eslint-config-prettier`.
+- Prettier: tab, single quote, tanpa trailing comma, lebar 100.
+- TypeScript: `strict` dengan tipe SvelteKit ter-generate.
+
+---
+
+## Privasi & Batasan
+
+- **Tidak pernah direkam:** isi ketikan/keystroke, URL/nama/isi halaman, kamera, mikrofon, screenshot, clipboard, atau isi file.
+- **Data untuk LLM:** hanya ringkasan angka (dan pesan chat untuk fitur chat) dengan consent `coach_llm`; tanpa nama, email, catatan check-in, atau data mentah per window. Pesan krisis tidak pernah dikirim ke LLM.
+- **Safety net** selalu tersedia tanpa consent dan tidak memakai LLM.
+- **Bukan diagnosis:** prediksi memakai rentang statistik sederhana, dan data demo bersifat sintetis.
+- Belum ada verifikasi email, reset password, atau ekspor data JSON pada iterasi ini.
+
+---
+
+## Dokumentasi Terkait
+
+- [`docs/design.md`](../../docs/design.md) — token, komponen, dan keputusan desain.
+- [`docs/user_flow.md`](../../docs/user_flow.md) — alur pengguna, endpoint, dan state.
+- [`docs/implementation.md`](../../docs/implementation.md) — ruang lingkup implementasi UI/UX.
+- [`docs/implementation-be.md`](../../docs/implementation-be.md) — acuan backend.
+- [`docs/PRD Mindscape - Techcomfest 2027 Web Application.pdf`](<../../docs/PRD Mindscape - Techcomfest 2027 Web Application.pdf>) — PRD produk.
